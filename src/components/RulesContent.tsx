@@ -1,11 +1,15 @@
 type Language = "en" | "ru";
 
+const SPEC_URL = "https://github.com/McSiMusic/lorgoshock/blob/main/docs/design/update-2-spec.md";
+
 const CONTENT = {
   en: {
     eyebrow: "THE FIELD GUIDE · 01",
     title: "Win the talent war.",
     intro: "Build a thriving company, explore the map, and outplay the rival corporation. Every turn is a chance to grow, recruit, or make a bold move.",
     mapSizes: "MAP SIZES · 8×8 · 16×16 · 24×24",
+    roadmap: "Next update: cables, viruses, grades and a “Sell yourself” mini-game. Not in the game yet — the roadmap is still in a sync meeting.",
+    roadmapLink: "Spec (in Russian)",
     goal: "Your objective",
     goalText: "Take over every rival company. If the opponent loses its last company, the game is yours. Neutral startups are useful stepping stones, but not required for victory.",
     turn: "A turn at a glance",
@@ -35,7 +39,7 @@ const CONTENT = {
     unitNames: ["Junior", "Courier", "Senior", "Worker robot", "Drone"],
     battle: "Plan each move",
     battleText: "Units can move and attack once per turn. Attacking first ends that unit’s movement; moving first still allows one attack. Healing, collecting coins, choosing a coffee bonus, and taking over a company use the unit’s action.",
-    fogText: "Units reveal nearby tiles; mountains extend a unit’s sight. Explored areas remain known, but only nearby areas stay visible.",
+    fogText: "Units reveal nearby tiles; mountains extend a unit’s sight. Explored areas remain known, but only nearby areas stay visible. The rival AI plays by the same fog: it only knows what it has explored.",
     tech: "Research and adapt",
     techText: "Research costs 5, 10, then 15 tokens per branch level. The Lorgoshki specialize in networking, hard skills, and goose farming; Robots develop engineering, StarLinkedIn, and social algorithms.",
     extras: "Small stops, big advantages",
@@ -53,6 +57,8 @@ const CONTENT = {
     title: "Выиграй битву за таланты.",
     intro: "Развивай успешные компании, исследуй карту и переиграй корпорацию-соперника. Каждый ход — шанс вырасти, нанять команду или рискнуть.",
     mapSizes: "РАЗМЕРЫ КАРТЫ · 8×8 · 16×16 · 24×24",
+    roadmap: "В следующем обновлении: кабели, вирусы, грейды и мини-игра «Продай себя». В игре этого пока нет — роадмап ещё на созвоне.",
+    roadmapLink: "Спецификация",
     goal: "Твоя цель",
     goalText: "Захвати все компании соперника. Если у врага не осталось компаний — ты победил. Свободные стартапы помогают расти, но для победы захватывать их необязательно.",
     turn: "Как проходит ход",
@@ -82,7 +88,7 @@ const CONTENT = {
     unitNames: ["Джуниор", "Курьер", "Старший", "Рабочий робот", "Дрон"],
     battle: "Планируй каждый ход",
     battleText: "Юнит может переместиться и атаковать по одному разу за ход. Атака до движения лишает его перемещения; после движения он всё ещё может атаковать. Лечение, сбор монет, кофе-бонус и захват компании расходуют действие.",
-    fogText: "Юниты открывают местность рядом с собой; с горы обзор увеличивается. Исследованные области остаются известными, но видны только клетки рядом с твоими силами.",
+    fogText: "Юниты открывают местность рядом с собой; с горы обзор увеличивается. Исследованные области остаются известными, но видны только клетки рядом с твоими силами. ИИ соперника играет в том же тумане: он знает только то, что сам разведал.",
     tech: "Исследуй и адаптируйся",
     techText: "Исследования стоят 5, 10 и 15 токенов за уровни ветки. Лоргошки развивают нетворкинг, хард-скиллы и гусеводство; Роботы — конструкцию, StarLinkedIn и алгоритмы соцсетей.",
     extras: "Остановки с бонусом",
@@ -107,6 +113,7 @@ export default function RulesContent({ language, assetPrefix = "./", onClose }: 
           <h1>{content.title}</h1>
           <p>{content.intro}</p>
           <div className="rules-map-sizes">{content.mapSizes}</div>
+          <p className="rules-roadmap">{content.roadmap} <a href={SPEC_URL} target="_blank" rel="noopener noreferrer">{content.roadmapLink} ↗</a></p>
         </div>
         <div className="rules-hero-art" aria-hidden="true">
           <img src={`${assetPrefix}game-art/units/mobile-hipster-woman.png`} alt="" />

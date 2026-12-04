@@ -201,8 +201,8 @@ function GameApp() {
   languageRef.current = language;
   const text = TEXT[language];
   const unitName = (kind: UnitKind) => UNIT_NAMES[language][kind] ?? UNIT_DEFINITIONS[kind].name;
-  const getError = (message?: string) => languageRef.current === "en"
-    ? TEXT.en.aiFallback
+  const getError = (message?: string, messageEn?: string) => languageRef.current === "en"
+    ? messageEn ?? TEXT.en.aiFallback
     : message ?? TEXT.ru.aiFallback;
 
   useEffect(() => {
@@ -291,7 +291,7 @@ function GameApp() {
     setSavedGame(restored);
     const worker = new Worker(new URL("../game/worker.ts", import.meta.url), { type: "module" });
     workerRef.current = worker;
-    worker.onmessage = (event: MessageEvent<{ type: string; state?: GameState; message?: string; combatEvents?: CombatEvent[]; resourceEvents?: ResourceEvent[]; incomeEvents?: IncomeEvent[]; movementEvents?: MovementEvent[]; events?: GameEvent[]; botActions?: BotAction[] }>) => {
+    worker.onmessage = (event: MessageEvent<{ type: string; state?: GameState; message?: string; messageEn?: string; combatEvents?: CombatEvent[]; resourceEvents?: ResourceEvent[]; incomeEvents?: IncomeEvent[]; movementEvents?: MovementEvent[]; events?: GameEvent[]; botActions?: BotAction[] }>) => {
       if (event.data.type === "STATE" && event.data.state) {
         const state = event.data.state;
         if (state.status !== "running") setResultPending(true);
@@ -383,7 +383,7 @@ function GameApp() {
         arrivedResourcesRef.current = [];
         focusArrivalRef.current = null;
         setReplaying(false);
-        dispatch(setError(getError(event.data.message)));
+        dispatch(setError(getError(event.data.message, event.data.messageEn)));
       }
     };
     worker.onerror = (event) => {

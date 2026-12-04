@@ -1,0 +1,187 @@
+import { UNIT_BY_TIER, UNIT_DEFINITIONS, type Faction, type UnitKind } from "./model";
+import { availableTechnologyLevels } from "./rules";
+import { SNAPSHOT_TURNS, type GameResult } from "./sim";
+
+const FACTIONS: Faction[] = ["lorgoshki", "robots"];
+const TRACKED_ACTIONS = ["HARVEST", "HIRE", "CAPTURE", "HEAL", "COFFEE", "COLLECT_COINS", "RESEARCH", "BUILD_BRIDGE", "EXPAND_HARVEST_RANGE"] as const;
+export const THRESHOLDS = { winrateMin: 45, winrateMax: 55, drawsMax: 5, usageMin: 20 } as const;
+
+export type SizeSummary = {
+  games: number;
+  wins: Record<Faction, number>;
+  draws: number;
+  /** Wins of the side that moves first ("player" seat). */
+  firstSeatWins: number;
+  winrate: Record<Faction, number>;
+  drawRate: number;
+  length: { median: number; p25: number; p75: number; min: number; max: number };
+  snapshots: Partial<Record<(typeof SNAPSHOT_TURNS)[number], { games: number } & Record<Faction, { tokens: number; bases: number; units: number }>>>;
+};
+
+export type BalanceSummary = {
+  params: Record<string, unknown>;
+  games: number;
+  sizes: Record<string, SizeSummary>;
+  /** % of games in which the faction hired this unit at least once. */
+  unitUsage: Partial<Record<UnitKind, number>>;
+  /** % of games in which the faction researched at least this level, keyed "faction branch.level". */
+  techUsage: Record<string, number>;
+  /** % of games in which the faction used this action at least once. */
+  actionUsage: Record<Faction, Partial<Record<(typeof TRACKED_ACTIONS)[number], number>>>;
+  damageByKind: Partial<Record<UnitKind, number>>;
+  killsByKind: Partial<Record<UnitKind, number>>;
+  rejected: number;
+  violations: string[];
+  ms: number;
+  thresholds: Array<{ check: string; value: string; pass: boolean }>;
+};
+
+const percent = (part: number, total: number) => (total ? Math.round(part / total * 1000) / 10 : 0);
+const average = (values: number[]) => (values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length * 10) / 10 : 0);
+function quantile(sorted: number[], q: number): number {
+  if (!sorted.length) return 0;
+  const index = (sorted.length - 1) * q;
+  const low = Math.floor(index), high = Math.ceil(index);
+  return Math.round((sorted[low] + (sorted[high] - sorted[low]) * (index - low)) * 10) / 10;
+}
+
+export function summarize(results: GameResult[], params: Record<string, unknown> = {}): BalanceSummary {
+  const sizes: Record<string, SizeSummary> = {};
+  for (const size of [...new Set(results.map((result) => result.size))].sort((a, b) => a - b)) {
+    const games = results.filter((result) => result.size === size);
+    const wins = { lorgoshki: 0, robots: 0 };
+    for (const game of games) if (game.winner) wins[game.winner]++;
+    const draws = games.filter((game) => !game.winner).length;
+    const lengths = games.filter((game) => game.winner).map((game) => game.turns).sort((a, b) => a - b);
+    const snapshots: SizeSummary["snapshots"] = {};
+    for (const turn of SNAPSHOT_TURNS) {
+      const reached = games.map((game) => game.snapshots[turn]).filter((entry) => entry !== undefined);
+      if (!reached.length) continue;
+      const entry = { games: reached.length } as NonNullable<SizeSummary["snapshots"][typeof turn]>;
+      for (const faction of FACTIONS) {
+        entry[faction] = {
+          tokens: average(reached.map((snapshot) => snapshot[faction].tokens)),
+          bases: average(reached.map((snapshot) => snapshot[faction].bases)),
+          units: average(reached.map((snapshot) => snapshot[faction].units)),
+        };
+      }
+      snapshots[turn] = entry;
+    }
+    sizes[size] = {
+      games: games.length, wins, draws,
+      firstSeatWins: games.filter((game) => game.winner === game.playerFaction).length,
+      winrate: { lorgoshki: percent(wins.lorgoshki, games.length), robots: percent(wins.robots, games.length) },
+      drawRate: percent(draws, games.length),
+      length: { median: quantile(lengths, 0.5), p25: quantile(lengths, 0.25), p75: quantile(lengths, 0.75), min: lengths[0] ?? 0, max: lengths.at(-1) ?? 0 },
+      snapshots,
+    };
+  }
+
+  const unitUsage: BalanceSummary["unitUsage"] = {};
+  for (const faction of FACTIONS) {
+    for (const kind of UNIT_BY_TIER[faction]) unitUsage[kind] = percent(results.filter((result) => (result.hires[faction][kind] ?? 0) > 0).length, results.length);
+  }
+  const techUsage: Record<string, number> = {};
+  for (const faction of FACTIONS) {
+    for (const branch of [0, 1, 2]) {
+      for (let level = 1; level <= availableTechnologyLevels(faction, branch); level++) {
+        techUsage[`${faction} ${branch + 1}.${level}`] = percent(results.filter((result) => result.tech[faction][branch] >= level).length, results.length);
+      }
+    }
+  }
+  const actionUsage = { lorgoshki: {}, robots: {} } as BalanceSummary["actionUsage"];
+  for (const faction of FACTIONS) {
+    for (const action of TRACKED_ACTIONS) actionUsage[faction][action] = percent(results.filter((result) => (result.actions[faction][action] ?? 0) > 0).length, results.length);
+  }
+  const damageByKind: Partial<Record<UnitKind, number>> = {};
+  const killsByKind: Partial<Record<UnitKind, number>> = {};
+  for (const result of results) {
+    for (const [kind, value] of Object.entries(result.damageByKind) as Array<[UnitKind, number]>) damageByKind[kind] = (damageByKind[kind] ?? 0) + value;
+    for (const [kind, value] of Object.entries(result.killsByKind) as Array<[UnitKind, number]>) killsByKind[kind] = (killsByKind[kind] ?? 0) + value;
+  }
+
+  const summary: BalanceSummary = {
+    params, games: results.length, sizes, unitUsage, techUsage, actionUsage, damageByKind, killsByKind,
+    rejected: results.reduce((sum, result) => sum + result.rejected, 0),
+    violations: results.flatMap((result) => result.violations),
+    ms: Math.round(results.reduce((sum, result) => sum + result.ms, 0)),
+    thresholds: [],
+  };
+  summary.thresholds = checkThresholds(summary);
+  return summary;
+}
+
+export function checkThresholds(summary: BalanceSummary): BalanceSummary["thresholds"] {
+  const checks: BalanceSummary["thresholds"] = [];
+  for (const [size, entry] of Object.entries(summary.sizes)) {
+    for (const faction of FACTIONS) {
+      const value = entry.winrate[faction];
+      checks.push({ check: `${size}×${size}: ${faction} winrate ${THRESHOLDS.winrateMin}–${THRESHOLDS.winrateMax}%`, value: `${value}%`, pass: value >= THRESHOLDS.winrateMin && value <= THRESHOLDS.winrateMax });
+    }
+    checks.push({ check: `${size}×${size}: draws < ${THRESHOLDS.drawsMax}%`, value: `${entry.drawRate}%`, pass: entry.drawRate < THRESHOLDS.drawsMax });
+  }
+  for (const [kind, value] of Object.entries(summary.unitUsage)) {
+    checks.push({ check: `unit ${kind} hired in ≥ ${THRESHOLDS.usageMin}% of games`, value: `${value}%`, pass: value >= THRESHOLDS.usageMin });
+  }
+  for (const [tech, value] of Object.entries(summary.techUsage)) {
+    checks.push({ check: `tech ${tech} researched in ≥ ${THRESHOLDS.usageMin}% of games`, value: `${value}%`, pass: value >= THRESHOLDS.usageMin });
+  }
+  checks.push({ check: "0 invariant violations", value: String(summary.violations.length), pass: summary.violations.length === 0 });
+  checks.push({ check: "0 rejected AI commands", value: String(summary.rejected), pass: summary.rejected === 0 });
+  return checks;
+}
+
+const signed = (value: number) => `${value > 0 ? "+" : ""}${Math.round(value * 10) / 10}`;
+
+export function renderMarkdown(summary: BalanceSummary, previous?: BalanceSummary): string {
+  const lines: string[] = [];
+  const push = (...rows: string[]) => lines.push(...rows);
+  push("# Lorgoshock balance report", "", `Generated by \`npm run sim\` · ${summary.games} games · ${(summary.ms / 1000).toFixed(1)} s of simulation`, "");
+  push("Parameters: " + Object.entries(summary.params).map(([key, value]) => `\`${key}=${Array.isArray(value) ? value.join(",") : String(value)}\``).join(" "), "");
+  push("Each seed is played twice with the factions swapped between the seats; both sides are AI and respect fog of war. Draw = turn limit reached.", "");
+
+  push("## Win rates", "", "| Map | Games | Lorgoshki | Robots | Draws | First seat wins | Length median (p25–p75, min–max) |", "|---|---:|---:|---:|---:|---:|---|");
+  for (const [size, entry] of Object.entries(summary.sizes)) {
+    push(`| ${size}×${size} | ${entry.games} | ${entry.winrate.lorgoshki}% | ${entry.winrate.robots}% | ${entry.drawRate}% | ${percent(entry.firstSeatWins, entry.games)}% | ${entry.length.median} (${entry.length.p25}–${entry.length.p75}, ${entry.length.min}–${entry.length.max}) |`);
+  }
+
+  if (previous) {
+    push("", "## Compared with the previous report", "", "| Map | Lorgoshki winrate | Draws | Median length |", "|---|---:|---:|---:|");
+    for (const [size, entry] of Object.entries(summary.sizes)) {
+      const old = previous.sizes[size];
+      if (!old) { push(`| ${size}×${size} | new | new | new |`); continue; }
+      push(`| ${size}×${size} | ${entry.winrate.lorgoshki}% (${signed(entry.winrate.lorgoshki - old.winrate.lorgoshki)}) | ${entry.drawRate}% (${signed(entry.drawRate - old.drawRate)}) | ${entry.length.median} (${signed(entry.length.median - old.length.median)}) |`);
+    }
+  }
+
+  push("", "## Economy and army over time", "", "Averages over games that reached the turn: tokens / companies / units.", "", "| Map | Turn | Games | Lorgoshki | Robots |", "|---|---:|---:|---|---|");
+  for (const [size, entry] of Object.entries(summary.sizes)) {
+    for (const [turn, snapshot] of Object.entries(entry.snapshots)) {
+      if (!snapshot) continue;
+      const cell = (faction: Faction) => `${snapshot[faction].tokens} / ${snapshot[faction].bases} / ${snapshot[faction].units}`;
+      push(`| ${size}×${size} | ${turn} | ${snapshot.games} | ${cell("lorgoshki")} | ${cell("robots")} |`);
+    }
+  }
+
+  push("", "## Units", "", "| Unit | Faction | Hired in % of games | Damage dealt | Kills |", "|---|---|---:|---:|---:|");
+  for (const faction of FACTIONS) {
+    for (const kind of UNIT_BY_TIER[faction]) {
+      push(`| ${kind} (${UNIT_DEFINITIONS[kind].name}) | ${faction} | ${summary.unitUsage[kind] ?? 0}% | ${summary.damageByKind[kind] ?? 0} | ${summary.killsByKind[kind] ?? 0} |`);
+    }
+  }
+
+  push("", "## Mechanics used (% of games)", "", `| Action | Lorgoshki | Robots |`, "|---|---:|---:|");
+  for (const action of TRACKED_ACTIONS) push(`| ${action} | ${summary.actionUsage.lorgoshki[action] ?? 0}% | ${summary.actionUsage.robots[action] ?? 0}% |`);
+  push("", "Technologies (only implemented levels): " + Object.entries(summary.techUsage).map(([tech, value]) => `${tech} — ${value}%`).join("; ") + ".");
+
+  push("", "## AI strategies", "", "n/a — strategies arrive in stage 6 (see the `lorgoshock-enemy-ai` skill).");
+
+  push("", "## Thresholds", "", "| Check | Value | |", "|---|---:|---|");
+  for (const check of summary.thresholds) push(`| ${check.check} | ${check.value} | ${check.pass ? "✅" : "❌"} |`);
+
+  push("", "## Invariant violations", "");
+  if (!summary.violations.length) push("None.");
+  else push(...summary.violations.slice(0, 50).map((violation) => `- ${violation}`));
+  push(`\nRejected AI commands: ${summary.rejected}.`);
+  return lines.join("\n") + "\n";
+}

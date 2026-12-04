@@ -86,11 +86,10 @@ export function cityOccupancy(state: Pick<GameState, "units">, base: Base): numb
 }
 
 export function canAttack(state: GameState, attacker: Unit, defender: Unit): boolean {
-  const tile = state.tiles[defender.y * state.size + defender.x];
   return state.status === "running"
     && attacker.faction !== defender.faction && !attacker.attacked
     && UNIT_DEFINITIONS[attacker.kind].attack > 0
-    && (attacker.faction !== state.playerFaction || Boolean(tile?.explored))
+    && isExplored(state, attacker.faction, defender)
     && gridDistance(attacker, defender) <= attackRange(state, attacker);
 }
 
@@ -122,7 +121,7 @@ export function resourceProgress(tile: Tile): number {
 
 export function canBuildBridge(state: GameState, base: Base, tile: Tile, axis: "x" | "y", faction: Faction = state.playerFaction): boolean {
   if ((axis !== "x" && axis !== "y") || state.status !== "running" || base.owner !== faction || base.capture || tile.terrain !== "water"
-    || tile.poi || tile.bridge || (faction === state.playerFaction && !tile.explored)
+    || tile.poi || tile.bridge || !isExplored(state, faction, tile)
     || state.tokens[faction] < 5
     || state.bases.some((city) => city.x === tile.x && city.y === tile.y)
     || state.units.some((unit) => unit.x === tile.x && unit.y === tile.y)) return false;
@@ -151,44 +150,79 @@ export function resourceCity(state: GameState, tile: Tile, preferredBaseId?: str
 export function canHarvest(state: GameState, base: Base, tile: Tile, faction: Faction = state.playerFaction): boolean {
   const cost = resourceCost(tile);
   return state.status === "running" && base.owner === faction
-    && !base.capture && (faction !== state.playerFaction || tile.visible) && tile.territoryBaseId === base.id
+    && !base.capture && isVisibleTo(state, faction, tile) && tile.territoryBaseId === base.id
     && !state.bases.some((city) => city.x === tile.x && city.y === tile.y)
     && !state.units.some((unit) => unit.x === tile.x && unit.y === tile.y && unit.faction !== faction)
     && cost !== null && state.tokens[faction] >= cost;
 }
 
-export function expandResourceArea(state: GameState, baseId: string): boolean {
-  const base = state.bases.find((candidate) => candidate.id === baseId && candidate.owner === state.playerFaction);
-  if (!base || base.resourceRange !== 3 || state.tokens[state.playerFaction] < 10) return false;
-  state.tokens[state.playerFaction] -= 10;
+export function expandResourceArea(state: GameState, baseId: string, faction: Faction = state.playerFaction): boolean {
+  const base = state.bases.find((candidate) => candidate.id === baseId && candidate.owner === faction);
+  if (!base || base.resourceRange !== 3 || state.tokens[faction] < 10) return false;
+  state.tokens[faction] -= 10;
   base.resourceRange = 5;
   claimCityTerritory(state, base);
   return true;
 }
 
-export function revealAround(state: Pick<GameState, "tiles" | "size" | "units" | "bases" | "playerFaction" | "tech">): void {
-  for (const tile of state.tiles) tile.visible = false;
+type FogState = Pick<GameState, "tiles" | "size" | "units" | "bases" | "playerFaction" | "botExplored">;
+
+/** Vision radius of a unit: 1, or 3 from a mountain. Companies see radius 2. */
+export function unitVision(state: Pick<GameState, "tiles" | "size">, unit: { x: number; y: number }): number {
+  return state.tiles[unit.y * state.size + unit.x]?.terrain === "mountain" ? 3 : 1;
+}
+
+/** Indexes (y * size + x) of the tiles a faction currently sees. */
+export function visibleTileIndexes(state: Pick<FogState, "tiles" | "size" | "units" | "bases">, faction: Faction): Set<number> {
+  const result = new Set<number>();
   const revealFrom = (origin: { x: number; y: number }, vision: number) => {
     for (let dy = -vision; dy <= vision; dy++) {
       for (let dx = -vision; dx <= vision; dx++) {
         const x = origin.x + dx;
         const y = origin.y + dy;
         if (x < 0 || y < 0 || x >= state.size || y >= state.size) continue;
-        const tile = state.tiles[y * state.size + x];
-        if (tile) {
-          tile.visible = true;
-          tile.explored = true;
-        }
+        result.add(y * state.size + x);
       }
     }
   };
-  for (const unit of state.units) {
-    if (unit.faction === state.playerFaction) {
-      revealFrom(unit, state.tiles[unit.y * state.size + unit.x]?.terrain === "mountain" ? 3 : 1);
-    }
+  for (const unit of state.units) if (unit.faction === faction) revealFrom(unit, unitVision(state, unit));
+  for (const base of state.bases) if (base.owner === faction) revealFrom(base, 2);
+  return result;
+}
+
+/** Whether a faction has explored a tile. The player's map is `tile.explored`; the bot's is `botExplored`. */
+export function isExplored(state: Pick<FogState, "tiles" | "size" | "playerFaction" | "botExplored">, faction: Faction, at: { x: number; y: number }): boolean {
+  if (at.x < 0 || at.y < 0 || at.x >= state.size || at.y >= state.size) return false;
+  const index = at.y * state.size + at.x;
+  if (faction === state.playerFaction) return Boolean(state.tiles[index]?.explored);
+  return state.botExplored === undefined || state.botExplored[index] === "1";
+}
+
+/** Whether a faction currently sees a tile. */
+export function isVisibleTo(state: Pick<FogState, "tiles" | "size" | "units" | "bases" | "playerFaction">, faction: Faction, at: { x: number; y: number }): boolean {
+  if (faction === state.playerFaction) return Boolean(state.tiles[at.y * state.size + at.x]?.visible);
+  return state.bases.some((base) => base.owner === faction && gridDistance(base, at) <= 2)
+    || state.units.some((unit) => unit.faction === faction && gridDistance(unit, at) <= unitVision(state, unit));
+}
+
+/** Marks the bot's currently visible tiles (and an optional scouted radius) as explored by the bot. */
+export function revealForBot(state: FogState & { botFaction: Faction }, scout?: { x: number; y: number; radius: number }): void {
+  const explored = state.botExplored?.split("") ?? Array.from({ length: state.size * state.size }, () => "0");
+  for (const index of visibleTileIndexes(state, state.botFaction)) explored[index] = "1";
+  if (scout) {
+    for (const tile of state.tiles) if (gridDistance(tile, scout) <= scout.radius) explored[tile.y * state.size + tile.x] = "1";
   }
-  for (const base of state.bases) {
-    if (base.owner === state.playerFaction) revealFrom(base, 2);
+  state.botExplored = explored.join("");
+}
+
+export function revealAround(state: FogState): void {
+  for (const tile of state.tiles) tile.visible = false;
+  for (const index of visibleTileIndexes(state, state.playerFaction)) {
+    const tile = state.tiles[index];
+    if (tile) {
+      tile.visible = true;
+      tile.explored = true;
+    }
   }
 }
 
@@ -252,7 +286,7 @@ export function canMoveTo(state: GameState, unit: Unit, target: { x: number; y: 
   return state.status === "running" && !unit.moved && !unit.attacked
     && (unit.x !== target.x || unit.y !== target.y)
     && gridDistance(unit, target) <= movementRange(state, unit)
-    && Boolean(tile && (unit.faction !== state.playerFaction || tile.explored))
+    && Boolean(tile && isExplored(state, unit.faction, tile))
     && !state.units.some((other) => other.x === target.x && other.y === target.y)
     && Boolean(shortestPath(state, unit, target, movementRange(state, unit)));
 }
@@ -421,6 +455,7 @@ export function createGame(seed: string, size: number, playerFaction: Faction): 
   };
   for (const base of bases) if (base.owner !== null) claimCityTerritory(state, base);
   revealAround(state);
+  revealForBot(state);
   return state;
 }
 

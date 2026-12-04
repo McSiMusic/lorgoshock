@@ -1113,6 +1113,8 @@ html:has(.rules-page), body:has(.rules-page) {
 .rules-hero h1 { margin: 12px 0 9px; color: #fff4dd; font: 700 clamp(30px, 5vw, 52px)/1.02 var(--display); letter-spacing: -.035em; }
 .rules-hero p { max-width: 590px; margin: 0; color: #c4c6d9; font: 13px/1.65 var(--sans); }
 .rules-map-sizes { margin-top: 12px; color: #e8ca82; font: 8px var(--mono); letter-spacing: .12em; }
+.rules-hero p.rules-roadmap, .rules-popup .rules-hero p.rules-roadmap { margin-top: 10px; color: #aeb1c8; font: 12px/1.5 var(--sans); }
+.rules-roadmap a { display: inline-block; padding: 6px 0; color: #ffda7c; }
 .rules-hero-art { height: 156px; display: flex; align-items: center; justify-content: center; }
 .rules-hero-art img { width: 46%; height: 100%; object-fit: contain; filter: drop-shadow(0 8px 10px #0007); }
 .rules-hero-art span { z-index: 1; width: 31px; height: 31px; margin: 0 -7px; display: grid; place-items: center; border: 1px solid #d5b867; border-radius: 50%; background: #202137; color: #ffda7c; font: 8px var(--mono); }

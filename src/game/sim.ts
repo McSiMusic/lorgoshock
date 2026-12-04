@@ -1,0 +1,125 @@
+import { playAiTurn } from "./ai";
+import { createSession, type EngineSession, type PlayCommand } from "./engine";
+import { checkInvariants } from "./invariants";
+import { UNIT_BY_TIER, type Faction, type GameState, type UnitKind } from "./model";
+import { clearEvents, type Replay } from "./replay";
+import { createGame } from "./rules";
+
+export const SNAPSHOT_TURNS = [10, 20, 40] as const;
+export type Snapshot = Record<Faction, { tokens: number; bases: number; units: number }>;
+
+export type GameResult = {
+  seed: string;
+  size: number;
+  playerFaction: Faction;
+  /** null = draw (turn limit reached). */
+  winner: Faction | null;
+  turns: number;
+  snapshots: Partial<Record<(typeof SNAPSHOT_TURNS)[number], Snapshot>>;
+  hires: Record<Faction, Partial<Record<UnitKind, number>>>;
+  tech: Record<Faction, [number, number, number]>;
+  actions: Record<Faction, Partial<Record<PlayCommand["type"], number>>>;
+  damageByKind: Partial<Record<UnitKind, number>>;
+  killsByKind: Partial<Record<UnitKind, number>>;
+  rejected: number;
+  violations: string[];
+  replay?: Replay;
+  ms: number;
+};
+
+export type GameOptions = {
+  seed: string;
+  size: number;
+  /** Which seat (the side that moves first = "player") the Lorgoshki take. */
+  lorgoshkiSeat: "player" | "bot";
+  maxTurns?: number;
+  /** Check invariants after every command (otherwise after every END_TURN). */
+  strict?: boolean;
+  /** Keep the full command list (for saving a replay of a failing game). */
+  record?: boolean;
+};
+
+const FACTIONS: Faction[] = ["lorgoshki", "robots"];
+
+function snapshot(state: GameState): Snapshot {
+  const result = {} as Snapshot;
+  for (const faction of FACTIONS) {
+    result[faction] = {
+      tokens: state.tokens[faction],
+      bases: state.bases.filter((base) => base.owner === faction).length,
+      units: state.units.filter((unit) => unit.faction === faction).length,
+    };
+  }
+  return result;
+}
+
+/** Plays one headless AI-vs-AI game. Deterministic: same options → same result (except `ms`). */
+export function playGame(options: GameOptions): GameResult {
+  const started = performance.now();
+  const maxTurns = options.maxTurns ?? 150;
+  const playerFaction: Faction = options.lorgoshkiSeat === "player" ? "lorgoshki" : "robots";
+  const state = createGame(options.seed, options.size, playerFaction);
+  const result: GameResult = {
+    seed: options.seed, size: options.size, playerFaction, winner: null, turns: 0, snapshots: {},
+    hires: { lorgoshki: {}, robots: {} }, tech: { lorgoshki: [0, 0, 0], robots: [0, 0, 0] },
+    actions: { lorgoshki: {}, robots: {} }, damageByKind: {}, killsByKind: {}, rejected: 0, violations: [], ms: 0,
+  };
+  const commands: PlayCommand[] = [];
+  const base = createSession(state, {
+    observer: {
+      combat(attacker, _defender, dealt, _counter, lethal) {
+        result.damageByKind[attacker.kind] = (result.damageByKind[attacker.kind] ?? 0) + dealt;
+        if (lethal) result.killsByKind[attacker.kind] = (result.killsByKind[attacker.kind] ?? 0) + 1;
+      },
+    },
+  });
+  const check = (label: string) => {
+    for (const issue of checkInvariants(state, { roundTrip: label === "END_TURN" && state.activeFaction === state.playerFaction })) {
+      if (result.violations.length < 50) result.violations.push(`${options.seed} ${label}: ${issue}`);
+    }
+  };
+  const session: EngineSession = {
+    state, events: base.events,
+    exec(command) {
+      const actor = state.activeFaction;
+      const outcome = base.exec(command);
+      if (outcome.ok) {
+        if (options.record) commands.push(command);
+        const counts = result.actions[actor];
+        counts[command.type] = (counts[command.type] ?? 0) + 1;
+        if (command.type === "HIRE") result.hires[actor][command.kind] = (result.hires[actor][command.kind] ?? 0) + 1;
+        if (options.strict) check(command.type);
+      }
+      return outcome;
+    },
+  };
+
+  const order: Faction[] = [state.playerFaction, state.botFaction];
+  outer: while (state.status === "running" && state.turn <= maxTurns) {
+    const turn = state.turn as (typeof SNAPSHOT_TURNS)[number];
+    if (SNAPSHOT_TURNS.includes(turn)) result.snapshots[turn] = snapshot(state);
+    for (const faction of order) {
+      const ai = playAiTurn(session, faction, { autoAcknowledgeProgress: true });
+      result.rejected += ai.rejected.length;
+      if (state.status !== "running") break outer;
+      const ended = session.exec({ type: "END_TURN" });
+      if (!ended.ok) {
+        result.violations.push(`${options.seed}: END_TURN rejected for ${faction}: ${ended.error.en}`);
+        break outer;
+      }
+      if (!options.strict) check("END_TURN");
+      clearEvents(base.events);
+    }
+  }
+
+  result.turns = state.turn;
+  result.winner = state.status === "won" ? state.playerFaction : state.status === "lost" ? state.botFaction : null;
+  result.tech = { lorgoshki: [...state.tech.lorgoshki], robots: [...state.tech.robots] };
+  if (options.record) result.replay = { seed: options.seed, size: options.size, faction: playerFaction, commands };
+  result.ms = performance.now() - started;
+  return result;
+}
+
+export function factionUnits(faction: Faction): UnitKind[] {
+  return UNIT_BY_TIER[faction];
+}

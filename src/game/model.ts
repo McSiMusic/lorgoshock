@@ -86,6 +86,8 @@ export type GameState = {
   coffeeBreaks: PoiVisit[];
   coinVisits: PoiVisit[];
   pendingProgress?: PendingProgress[];
+  /** The bot's own exploration map, one "0"/"1" per tile (row-major). The player's map is `tile.explored`. */
+  botExplored?: string;
   status: "running" | "won" | "lost";
 };
 

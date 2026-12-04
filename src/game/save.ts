@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { UNIT_BY_TIER, UNIT_DEFINITIONS, type GameState } from "./model";
+import { revealForBot } from "./rules";
 import { claimCityTerritory } from "./territory";
 
 export const SAVE_KEY = "lorgoshock-save-v1";
@@ -40,6 +41,7 @@ export const savedGameSchema: z.ZodType<GameState> = z.object({
   coffeeBreaks: z.array(z.object({ ...position, unitId: z.string(), readyTurn: z.number().int().positive() })),
   coinVisits: z.array(z.object({ ...position, unitId: z.string(), readyTurn: z.number().int().positive() })).default([]),
   pendingProgress: z.array(z.object({ id: z.number().int().positive(), ...position, baseId: z.string(), faction, cost: z.number().int().nonnegative(), progress: z.number().int().positive() })).optional(),
+  botExplored: z.string().regex(/^[01]*$/).optional(),
   status: z.literal("running"),
 }).superRefine((state, ctx) => {
   const valid = state.tiles.length === state.size * state.size
@@ -62,12 +64,15 @@ export const savedGameSchema: z.ZodType<GameState> = z.object({
       && unit.faction === base.capture.faction && unit.x === base.x && unit.y === base.y))
     && new Set(state.units.map((unit) => unit.id)).size === state.units.length
     && new Set(state.bases.map((base) => base.id)).size === state.bases.length
-    && state.logs.every((event) => event.id < state.nextEventId);
+    && state.logs.every((event) => event.id < state.nextEventId)
+    && (state.botExplored === undefined || state.botExplored.length === state.size * state.size);
   if (!valid) ctx.addIssue({ code: "custom", message: "Invalid saved game state" });
 }).transform((state): GameState => {
   if (state.territoryVersion === undefined) {
     for (const tile of state.tiles) delete tile.territoryBaseId;
     for (const base of state.bases) if (base.owner !== null) claimCityTerritory(state, base);
   }
+  // Saves from before per-faction fog: the bot starts from what it currently sees.
+  if (state.botExplored === undefined) revealForBot(state);
   return { ...state, territoryVersion: 1 };
 });
