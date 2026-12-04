@@ -17,6 +17,8 @@ export type GameResult = {
   turns: number;
   snapshots: Partial<Record<(typeof SNAPSHOT_TURNS)[number], Snapshot>>;
   hires: Record<Faction, Partial<Record<UnitKind, number>>>;
+  /** Promotions, keyed by the grade the unit was promoted to. */
+  promotions: Partial<Record<UnitKind, number>>;
   tech: Record<Faction, [number, number, number]>;
   actions: Record<Faction, Partial<Record<PlayCommand["type"], number>>>;
   damageByKind: Partial<Record<UnitKind, number>>;
@@ -61,7 +63,7 @@ export function playGame(options: GameOptions): GameResult {
   const state = createGame(options.seed, options.size, playerFaction);
   const result: GameResult = {
     seed: options.seed, size: options.size, playerFaction, winner: null, turns: 0, snapshots: {},
-    hires: { lorgoshki: {}, robots: {} }, tech: { lorgoshki: [0, 0, 0], robots: [0, 0, 0] },
+    hires: { lorgoshki: {}, robots: {} }, promotions: {}, tech: { lorgoshki: [0, 0, 0], robots: [0, 0, 0] },
     actions: { lorgoshki: {}, robots: {} }, damageByKind: {}, killsByKind: {}, rejected: 0, violations: [], ms: 0,
   };
   const commands: PlayCommand[] = [];
@@ -88,6 +90,10 @@ export function playGame(options: GameOptions): GameResult {
         const counts = result.actions[actor];
         counts[command.type] = (counts[command.type] ?? 0) + 1;
         if (command.type === "HIRE") result.hires[actor][command.kind] = (result.hires[actor][command.kind] ?? 0) + 1;
+        if (command.type === "PROMOTE") {
+          const kind = state.units.find((unit) => unit.id === command.unitId)?.kind;
+          if (kind) result.promotions[kind] = (result.promotions[kind] ?? 0) + 1;
+        }
         if (options.strict) check(command.type);
       }
       return outcome;

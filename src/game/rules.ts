@@ -1,6 +1,9 @@
 import {
+  GRADE_LINE,
   MAP_SIZES,
+  UNIT_BY_TIER,
   UNIT_DEFINITIONS,
+  XP_TO_PROMOTE,
   type Base,
   type Faction,
   type GameState,
@@ -10,6 +13,7 @@ import {
   type UnitKind,
 } from "./model";
 import { makeCityName, makeIdentity } from "./names";
+import { IMPLEMENTED_TECHNOLOGY_LEVELS } from "./technologies";
 import { claimCityTerritory } from "./territory";
 
 export function seededRandom(seed: string): () => number {
@@ -24,30 +28,67 @@ export function seededRandom(seed: string): () => number {
   };
 }
 
-export function effectiveAttack(state: GameState, attacker: Unit): number {
-  return (UNIT_DEFINITIONS[attacker.kind].attack + (attacker.faction === "lorgoshki" && state.tech.lorgoshki[1] >= 1 ? 1 : 0))
-    * attacker.hp / UNIT_DEFINITIONS[attacker.kind].maxHp;
+/** Attack scaled by the attacker's remaining health. */
+export function effectiveAttack(_state: GameState, attacker: Unit): number {
+  return UNIT_DEFINITIONS[attacker.kind].attack * attacker.hp / UNIT_DEFINITIONS[attacker.kind].maxHp;
 }
 
-export function attackRange(state: GameState, unit: Unit): number {
-  return UNIT_DEFINITIONS[unit.kind].range + (state.tech[unit.faction][1] >= 2 ? 1 : 0);
+/** Base defense plus technology bonuses (Construction 1 — IP68 — gives robots +1). */
+export function effectiveDefense(state: GameState, unit: Unit): number {
+  return UNIT_DEFINITIONS[unit.kind].defense + (unit.faction === "robots" && state.tech.robots[0] >= 1 ? 1 : 0);
 }
 
-export function hireCost(state: GameState, faction: Faction, kind: UnitKind): number {
-  return Math.max(1, UNIT_DEFINITIONS[kind].cost - (faction === "lorgoshki" && state.tech.lorgoshki[0] >= 2 ? 1 : 0));
+export function attackRange(_state: GameState, unit: Unit): number {
+  return UNIT_DEFINITIONS[unit.kind].range;
+}
+
+export function hireCost(_state: GameState, _faction: Faction, kind: UnitKind): number {
+  return UNIT_DEFINITIONS[kind].cost;
+}
+
+/** Whether the faction's research unlocks hiring this unit (city level does not matter). */
+export function isUnitUnlocked(state: Pick<GameState, "tech">, faction: Faction, kind: UnitKind): boolean {
+  const unlock = UNIT_DEFINITIONS[kind].unlockTech;
+  return UNIT_BY_TIER[faction].includes(kind) && (!unlock || state.tech[faction][unlock.branch] >= unlock.level);
 }
 
 export function availableTechnologyLevels(faction: Faction, branch: number): number {
-  return (faction === "lorgoshki" ? [3, 2, 0] : [1, 0, 0])[branch] ?? 0;
+  return IMPLEMENTED_TECHNOLOGY_LEVELS[faction][branch] ?? 0;
 }
 
+/** Damage tuning constant (draft): higher = defense matters less. */
+export const DAMAGE_DEFENSE_SCALE = 5;
+
+/**
+ * damage = round(attack × hpA/maxHpA × K / (K + defense × hpD/maxHpD) × cover), clamped to [1, defender hp].
+ * Defense always reduces the damage a unit takes; wounded units hit and defend weaker.
+ */
 export function damage(attacker: Unit, defender: Unit, state: GameState): number {
-  const defense = Math.max(0, UNIT_DEFINITIONS[defender.kind].defense
-    - (defender.faction === "robots" && state.tech.robots[0] >= 1 ? 1 : 0));
-  const defenseForce = defense * (defender.hp / UNIT_DEFINITIONS[defender.kind].maxHp);
-  const attackForce = effectiveAttack(state, attacker) + defenseForce * attacker.hp / UNIT_DEFINITIONS[attacker.kind].maxHp;
+  const defenseForce = effectiveDefense(state, defender) * defender.hp / UNIT_DEFINITIONS[defender.kind].maxHp;
+  const raw = effectiveAttack(state, attacker) * DAMAGE_DEFENSE_SCALE / (DAMAGE_DEFENSE_SCALE + defenseForce);
   const cover = hasCover(state, defender) ? 0.75 : 1;
-  return Math.max(1, Math.min(defender.hp, Math.round(attackForce * cover)));
+  return Math.max(1, Math.min(defender.hp, Math.round(raw * cover)));
+}
+
+/** Grade index of a unit in its faction's grade line, or -1 if the unit has no grades. */
+export function gradeIndex(unit: Pick<Unit, "faction" | "kind">): number {
+  return GRADE_LINE[unit.faction].indexOf(unit.kind);
+}
+
+/** The next grade's kind, or null on the last grade / outside the line. */
+export function nextGrade(unit: Pick<Unit, "faction" | "kind">): UnitKind | null {
+  const index = gradeIndex(unit);
+  return index >= 0 && index < GRADE_LINE[unit.faction].length - 1 ? GRADE_LINE[unit.faction][index + 1] : null;
+}
+
+/** Experience needed for the next grade, or null when the unit cannot be promoted further. */
+export function xpToPromote(unit: Pick<Unit, "faction" | "kind">): number | null {
+  return nextGrade(unit) ? XP_TO_PROMOTE[gradeIndex(unit)] ?? null : null;
+}
+
+export function canPromote(state: Pick<GameState, "status">, unit: Unit): boolean {
+  const needed = xpToPromote(unit);
+  return state.status === "running" && needed !== null && unit.xp >= needed;
 }
 
 export function hasTerrainCover(state: Pick<GameState, "size" | "tiles">, unit: Unit): boolean {
@@ -293,7 +334,7 @@ export function canMoveTo(state: GameState, unit: Unit, target: { x: number; y: 
 
 export function hasUnitAction(state: GameState, unit: Unit): boolean {
   if (state.status !== "running" || unit.faction !== state.playerFaction) return false;
-  if (state.units.some((target) => canAttack(state, unit, target))) return true;
+  if (state.units.some((target) => canAttack(state, unit, target)) || canPromote(state, unit)) return true;
   if (unit.moved || unit.attacked) return false;
   if (healingAmount(state, unit) > 0) return true;
   if (state.bases.some((base) => base.capture?.unitId === unit.id && base.capture.readyTurn <= state.turn)) return true;
@@ -427,6 +468,7 @@ export function createGame(seed: string, size: number, playerFaction: Faction): 
     kind,
     homeBaseId: faction === playerFaction ? "home-player" : "home-bot",
     hp: UNIT_DEFINITIONS[kind].maxHp,
+    xp: 0,
     moved: false,
     attacked: false,
   });
@@ -475,11 +517,7 @@ export function transferBase(state: GameState, base: Base, faction: Faction, uni
   const oldOwner = base.owner;
   base.owner = faction;
   if (oldOwner === null) claimCityTerritory(state, base);
-  if (oldOwner === null && faction === "lorgoshki") {
-    const networking = state.tech.lorgoshki[0];
-    if (networking >= 1) base.rank = networking >= 3 ? 3 : 2;
-    if (networking >= 3) state.tokens.lorgoshki += 5;
-  }
+  if (oldOwner === null && faction === "lorgoshki" && state.tech.lorgoshki[0] >= 1) base.rank = Math.max(base.rank, 2);
   base.name = makeCityName(state.seed, `${base.id}:${state.turn}`, faction, state.bases.filter((other) => other.id !== base.id).map((other) => other.name));
   base.progress = 0;
   if (faction === state.playerFaction || state.tiles[base.y * state.size + base.x]?.visible) {

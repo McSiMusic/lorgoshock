@@ -28,7 +28,7 @@ description: Art direction and asset pipeline for Lorgoshock. Use whenever creat
 | Тип | Размер холста | Опорная точка | Пример |
 |---|---|---|---|
 | Тайл местности | 256×128, ромб 2:1 на всю ширину | центр ромба | `world/meadow-a.png` |
-| Юнит | ≈ 220×340, стоит в полный рост | ноги по центру низа | `units/mobile-robot-worker.png` |
+| Юнит | ≈ 220×340, стоит в полный рост | ноги по центру низа | `units/mobile-robot-worker-v1.png` |
 | Здание / город | 512 по ширине, высота по объекту | основание = ромб тайла внизу | `world/city-human-1.png` |
 | Эффект / предмет | 256–512, квадратный или вытянутый | центр | `world/iced-latte.png` |
 
@@ -46,15 +46,44 @@ description: Art direction and asset pipeline for Lorgoshock. Use whenever creat
 
 ## Шаблон промпта для генератора
 
+Генераторы не умеют честную прозрачность, поэтому фон — сплошной хромакей, его вырезает скрипт:
+
 ```
 Isometric game sprite, 2:1 isometric view, camera ~30° from above, 3/4 angle,
-light from top-left, soft shadow to bottom-right, transparent background, PNG.
+light from top-left, soft shadow to bottom-right.
 Grounded stylized illustration, realistic proportions, muted palette, worn textures,
 no chibi, no big eyes, no glossy cartoon faces.
+Single subject, full body, centered, nothing cropped.
+Solid flat pure magenta background (#FF00FF) filling the whole image, no gradient,
+no floor, no scenery, no text, no frame. No magenta on the subject.
 Subject: <описание>. Readable silhouette at small size.
 ```
 
-Для Лоргошек добавить: `humanoid with pink skin and soft head crests/tendrils instead of hair, <male|female>, casual IT clothes: <детали>`.
+Для Лоргошек добавить: `humanoid with pink skin (warm salmon pink, not magenta) and soft head crests/tendrils instead of hair, <male|female>, casual IT clothes: <детали>`.
+
+Готовые промпты пачки лежат в манифесте `docs/art/batches/<batch>.json` (`style`, `lorgo`, `items[]` с `id`, `file`, `kind: unit|icon`, `prompt`). Новую пачку начинать с нового манифеста; `npm run art -- --batch <batch> --prompts` собирает готовые промпты в `art-candidates/<batch>/prompts.md`.
+
+## Как генерируем сейчас (Gemini в браузере)
+
+API Gemini для картинок на бесплатном тарифе даёт квоту 0, платить автор пока не хочет. Поэтому **пока что** генерируем через веб-интерфейс Gemini в Chrome автора (Claude in Chrome, автор уже вошёл в аккаунт). Режим API в `scripts/generate-art.ts` оставлен на будущее: он заработает, если подключить биллинг (`GEMINI_API_KEY` в `.env.local`, ключ никогда не печатать).
+
+1. **Спросить разрешение** у автора на работу в его браузере и сохранение файлов в этой сессии. Паролей не вводить: если Gemini просит войти — это делает автор.
+2. Открыть `gemini.google.com`, **один чат на всю пачку**: так стиль получается единым. Первым сообщением — полный промпт (стиль + первый объект); дальше — `Same art style as before, solid flat pure magenta (#FF00FF) background. <описание>`.
+3. Ждать ≈ 25–30 с. Если ответ ушёл ниже экрана — нажать стрелку прокрутки вниз.
+4. Навести мышь на картинку → кнопка **«Копировать изображение»** (Copy image) в панели над картинкой. **Не скачивать**: загрузки Chrome остаются `.tmp` и пропадают.
+5. Сохранить буфер обмена:
+   `powershell -ExecutionPolicy Bypass -File scripts/save-clipboard-image.ps1 -Batch <batch> -Name <id>-<n>`
+   → `art-candidates/<batch>/raw/<id>-<n>.png` (`n` = номер варианта, 1, 2…). Скрипт очищает буфер, чтобы не сохранить одну картинку дважды. Портреты приходят 848×1264, квадраты 1024×1024.
+6. Повторить для всех объектов пачки (по 1–2 варианта).
+7. Обработать: `npm run art -- --batch <batch> --process-only`. Скрипт вырезает магенту (фон берётся по углам), убирает водяной знак Gemini и мелкий мусор (`dropSpecks`), чистит розовую кайму (`cleanEdges`), обрезает и вписывает в холст (юнит 220×340 ногами вниз по центру, значок 256×256 по центру), сжимает. Результат: `art-candidates/<batch>/candidates/`, превью `sheet.png` на тайле луга и `report.txt` (размеры, вес, ошибки).
+8. Посмотреть `sheet.png` по чек-листу ниже, брак перегенерировать, лучшие варианты **показать автору**.
+9. Только после «да» автора — скопировать в `public/game-art/…` под именем из манифеста (`file`), подключить в `src/game/unitArt.ts` / `MapView.tsx`, удалить заменённые старые PNG, прогнать тесты (`rules.test.ts` проверяет, что все файлы спрайтов существуют) и посмотреть на карте.
+
+Замеченные особенности Gemini:
+- Иногда отвечает «Я просто языковая модель…» вместо картинки — повторить: `Please create that image.`
+- Иногда кладёт пол/тень на фон или рисует градиент — попросить «solid flat magenta background, no floor» ещё раз.
+- Похожие цвета у соседних грейдов (v1/v2, Мидл/Сеньор) — в промпте явно задавать разные доминирующие цвета одежды/корпуса.
+- `art-candidates/` в `.gitignore`: сырьё не коммитим.
 
 ## Чек-лист перед коммитом
 - [ ] PNG, RGBA, прозрачный фон

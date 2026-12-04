@@ -11,7 +11,7 @@
 - `src/game/ai.ts` — ИИ: `playAiTurn(session, faction)` / `runAiTurn(state, faction)` возвращают **список команд**, ИИ играет за любую фракцию и видит только исследованное своей фракцией (туман: `isExplored`, карта бота — `state.botExplored`).
 - `src/game/worker.ts` — тонкая обёртка Web Worker: `START`/`RESUME`, остальные команды — в движок; на `END_TURN` игрока прогоняет ход ИИ и его `END_TURN`. Протокол для UI: `STATE` / `ERROR` (`message` RU, `messageEn` EN).
 - `src/game/invariants.ts` — `checkInvariants(state)`; `src/game/replay.ts` — `playReplay`; `src/game/sim.ts` — `playGame` (ИИ против ИИ); `src/game/report.ts` — отчёт баланса и пороги; `src/game/testing/` — `stateHash` и скриптовый «игрок» для золотых реплеев.
-- `src/game/model.ts` — типы состояния, `UNIT_DEFINITIONS`, `UNIT_BY_TIER`, `GameCommand`; `src/game/save.ts` — схема сохранения (zod, `savedGameSchema`), ключ `SAVE_KEY = "lorgoshock-save-v1"`.
+- `src/game/model.ts` — типы состояния, `UNIT_DEFINITIONS`, `UNIT_BY_TIER`/`GRADE_LINE`, `XP_TO_PROMOTE`, `GameCommand`; `src/game/technologies.ts` — названия, описания и реализованные уровни технологий (единый источник для дерева, журнала и правил); `src/game/save.ts` — схема сохранения (zod, `savedGameSchema`), ключ `SAVE_KEY = "lorgoshock-save-v2"`.
 - `src/game/territory.ts` — территория компаний; `src/game/names.ts` — имена юнитов и компаний; `src/game/isometric.ts`, `buildings.ts`, `animation.ts` — геометрия и анимации для рендера.
 - `src/state/store.ts` — Redux-стор UI; `src/components/` — React + PixiJS (`MapView.tsx` — карта, `GameShell.tsx` — интерфейс и связь с worker, `TechnologyTree.tsx` — окно технологий с описаниями уровней, `RulesContent.tsx` — правила в игре и на странице `/rules`).
 - `app/` — Next.js App Router (`page.tsx`, `rules/page.tsx`, PWA-манифест); `npm run build` делает статический экспорт в `out/`, CI (`.github/workflows/pages.yml`) публикует его в GitHub Pages.
@@ -38,7 +38,7 @@
 
 1. Все тексты для игрока — на двух языках, EN и RU (`logEvent(state, ru, en)` и т. п.).
 2. Детерминизм: одинаковые seed + команды → одинаковое состояние. Не ломать это.
-3. Изменение формата состояния → обновить zod-схему в `save.ts` и не ломать загрузку старых сохранений.
+3. Изменение формата состояния → обновить zod-схему в `save.ts`. Пока у игры нет пользователей, совместимость старых сохранений не нужна: при несовместимой смене формата поменять `SAVE_KEY` и добавить старый ключ в `LEGACY_SAVE_KEYS` (он удаляется при запуске).
 4. Новая механика должна поддерживаться ИИ противника (обеих фракций — игрок может играть за любую).
 
 ## Скиллы проекта (`.claude/skills/`)

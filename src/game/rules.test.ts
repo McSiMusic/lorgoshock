@@ -1,7 +1,8 @@
+import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createIsometricGrid, fleePosition, initialMapZoom, screenToTile, tileCenter } from "./isometric";
 import { FOG_REVEAL_DURATION, fogRevealAlpha } from "./animation";
-import { MAP_SIZES, type Unit } from "./model";
+import { MAP_SIZES, UNIT_DEFINITIONS, type Unit, type UnitKind } from "./model";
 import { makeIdentity } from "./names";
 import { unitArtKey, unitPortraitPath } from "./unitArt";
 import { claimCityTerritory } from "./territory";
@@ -14,7 +15,9 @@ import {
   cityCapacity,
   cityOccupancy,
   createGame,
+  DAMAGE_DEFENSE_SCALE,
   damage,
+  effectiveDefense,
   effectiveAttack,
   expandResourceArea,
   incomeForRank,
@@ -29,14 +32,14 @@ import {
 } from "./rules";
 
 describe("game rules", () => {
-  it("assigns courier names matching their stable male or female appearance", () => {
+  it("assigns Lorgoshki names matching their stable male or female appearance", () => {
     const men = ["Мирон", "Адам", "Теодор", "Серафим", "Платон", "Тихон", "Прохор", "Марсель"];
     const women = ["Мия", "Мирослава", "Агата", "Аврора", "Афина", "Злата", "Адель", "Есения"];
-    const names = Array.from({ length: 32 }, (_, i) => makeIdentity("names", `courier-${i}`, "lorgoshki", "courier", []));
+    const names = Array.from({ length: 32 }, (_, i) => makeIdentity("names", `junior-${i}`, "lorgoshki", "junior", []));
     expect(names.some((identity) => identity.gender === "male")).toBe(true);
     expect(names.some((identity) => identity.gender === "female")).toBe(true);
     for (const identity of names) expect(identity.gender === "male" ? men : women).toContain(identity.name.ru);
-    expect(makeIdentity("names", "courier-1", "lorgoshki", "courier", [])).toEqual(names[1]);
+    expect(makeIdentity("names", "junior-1", "lorgoshki", "junior", [])).toEqual(names[1]);
   });
 
   it("uses a unit's gender for its portrait and keeps portrait URLs under the app path", () => {
@@ -50,14 +53,20 @@ describe("game rules", () => {
       kind: "junior",
       homeBaseId: null,
       hp: 5,
+      xp: 0,
       moved: false,
       attacked: false,
     });
 
     const miroslava = makeUnit("female");
-    expect(unitArtKey(miroslava)).toBe("hipsterWoman");
-    expect(unitPortraitPath(miroslava)).toBe("game-art/units/mobile-hipster-woman.png");
-    expect(unitArtKey(makeUnit("male"))).toBe("hipsterMan");
+    expect(unitArtKey(miroslava)).toBe("lorgoJuniorWoman");
+    expect(unitPortraitPath(miroslava)).toBe("game-art/units/mobile-lorgo-junior-woman.png");
+    expect(unitArtKey(makeUnit("male"))).toBe("lorgoJuniorMan");
+    // Every grade has its own sprite file, and every file exists.
+    const kinds = ["junior", "middle", "senior", "workerBot", "workerBotV2", "workerBotV3"] as const;
+    const paths = kinds.flatMap((kind) => (["male", "female"] as const).map((gender) => unitPortraitPath({ kind, gender })));
+    expect(new Set(kinds.map((kind) => unitPortraitPath({ kind, gender: "male" }))).size).toBe(kinds.length);
+    for (const path of paths) expect(existsSync(`public/${path}`)).toBe(true);
   });
   it("creates the same balanced world for the same seed", () => {
     const first = createGame("test-seed", 16, "lorgoshki");
@@ -180,8 +189,7 @@ describe("game rules", () => {
   it("reveals only the neighboring 3x3 area around units, independent of combat range", () => {
     const game = createGame("unit-vision", 16, "lorgoshki");
     const unit = game.units[0];
-    Object.assign(unit, { x: 8, y: 8, kind: "courier" });
-    game.tech.lorgoshki[1] = 3;
+    Object.assign(unit, { x: 8, y: 8, kind: "senior" });
     revealAround(game);
     expect(game.tiles[9 * game.size + 9].visible).toBe(true);
     expect(game.tiles[10 * game.size + 8].visible).toBe(false);
@@ -254,16 +262,29 @@ describe("game rules", () => {
     expect([1, 2, 3, 4].map(progressToNextRank)).toEqual([2, 3, 4, 4]);
   });
 
-  it("calculates damage from remaining health and combat upgrades", () => {
+  it("calculates damage as attack × K / (K + defense), both scaled by health", () => {
     const game = createGame("combat", 16, "lorgoshki");
-    const junior = game.units[0];
-    const robot = game.units[1];
-    Object.assign(robot, { x: 8, y: 8 });
-    game.tiles[8 * game.size + 8].terrain = "plain";
-    expect(damage(junior, robot, game)).toBe(4);
-
-    game.tech.lorgoshki[1] = 2;
-    expect(damage(junior, robot, game)).toBe(5);
+    game.bases = game.bases.filter((base) => base.owner === null);
+    for (const tile of game.tiles) tile.terrain = "plain";
+    const [a, b] = game.units;
+    Object.assign(b, { faction: "lorgoshki", x: 8, y: 8 });
+    const fight = (attacker: UnitKind, defender: UnitKind) => {
+      Object.assign(a, { kind: attacker, hp: UNIT_DEFINITIONS[attacker].maxHp });
+      Object.assign(b, { kind: defender, hp: UNIT_DEFINITIONS[defender].maxHp });
+      return damage(a, b, game);
+    };
+    // Full health, no cover (spec examples with K = 5).
+    expect(DAMAGE_DEFENSE_SCALE).toBe(5);
+    expect(fight("junior", "junior")).toBe(2);
+    expect(fight("senior", "junior")).toBe(4);
+    expect(fight("junior", "senior")).toBe(1);
+    expect(fight("senior", "senior")).toBe(3);
+    // A wounded defender defends weaker; a wounded attacker hits weaker; never below 1 or above the target's HP.
+    fight("senior", "senior");
+    b.hp = 3;
+    expect(damage(a, b, game)).toBe(3);
+    a.hp = 1;
+    expect(damage(a, b, game)).toBe(1);
   });
 
   it("scales attack with health and applies 25% terrain cover after rounding", () => {
@@ -271,33 +292,35 @@ describe("game rules", () => {
     const [attacker, defender] = game.units;
     attacker.kind = "senior";
     attacker.hp = 15;
-    defender.kind = "vacuum";
+    defender.kind = "workerBotV3";
     defender.hp = 14;
     Object.assign(defender, { x: 8, y: 8 });
     game.bases = game.bases.filter((base) => base.x !== 8 || base.y !== 8);
     const tile = game.tiles[defender.y * game.size + defender.x];
     tile.terrain = "plain";
-    const fullDamage = damage(attacker, defender, game);
-    expect(fullDamage).toBe(8);
+    // 4.5 × 5 / (5 + 3) = 2.81
+    expect(damage(attacker, defender, game)).toBe(3);
     for (const terrain of ["forest", "mountain"] as const) {
       tile.terrain = terrain;
-      expect(damage(attacker, defender, game)).toBe(Math.round(7.5 * 0.75));
+      expect(damage(attacker, defender, game)).toBe(Math.round(4.5 * 5 / 8 * 0.75));
     }
     tile.terrain = "plain";
-    attacker.hp = 5;
-    expect(effectiveAttack(game, attacker)).toBe(1.5);
-    expect(damage(attacker, defender, game)).toBe(3);
-    tile.terrain = "forest";
+    attacker.hp = 10;
+    expect(effectiveAttack(game, attacker)).toBe(3);
     expect(damage(attacker, defender, game)).toBe(2);
+    tile.terrain = "forest";
+    expect(damage(attacker, defender, game)).toBe(1);
     tile.poi = null;
     tile.poiClaimed = true;
-    expect(damage(attacker, defender, game)).toBe(3);
+    expect(damage(attacker, defender, game)).toBe(2);
   });
 
   it("protects only a company's owner, not a unit capturing it", () => {
     const game = createGame("city-cover", 16, "lorgoshki");
     const base = game.bases[1];
     const [attacker, defender] = game.units;
+    attacker.kind = "middle";
+    attacker.hp = UNIT_DEFINITIONS.middle.maxHp;
     expect(hasCover(game, defender)).toBe(true);
     const defendedDamage = damage(attacker, defender, game);
     base.owner = null;
@@ -315,27 +338,33 @@ describe("game rules", () => {
   it("makes defensive research reduce, not increase, damage received", () => {
     const game = createGame("defensive-research", 16, "lorgoshki");
     const [attacker, defender] = game.units;
+    Object.assign(attacker, { kind: "middle", hp: UNIT_DEFINITIONS.middle.maxHp });
     Object.assign(defender, { x: 8, y: 8 });
     game.bases = game.bases.filter((base) => base.x !== 8 || base.y !== 8);
     game.tiles[8 * game.size + 8].terrain = "plain";
     const before = damage(attacker, defender, game);
-    game.tech[defender.faction][0] = 1;
+    expect(effectiveDefense(game, defender)).toBe(2);
+    game.tech[defender.faction][0] = 1; // IP68: +1 robot defense
+    expect(effectiveDefense(game, defender)).toBe(3);
     expect(damage(attacker, defender, game)).toBeLessThan(before);
   });
 
-  it("keeps a moved ranged unit active only while a target is in range", () => {
+  it("keeps a moved unit active only while a target is in range or a promotion is ready", () => {
     const game = createGame("remaining-actions", 16, "lorgoshki");
     const [unit, enemy] = game.units;
-    Object.assign(unit, { kind: "courier", hp: 4, x: 5, y: 5, moved: true, attacked: false });
-    Object.assign(enemy, { x: 7, y: 7 });
-    game.tiles[7 * game.size + 7].explored = true;
+    Object.assign(unit, { kind: "junior", hp: 4, x: 5, y: 5, moved: true, attacked: false });
+    Object.assign(enemy, { x: 6, y: 6 });
+    game.tiles[6 * game.size + 6].explored = true;
     expect(canAttack(game, unit, enemy)).toBe(true);
     expect(hasUnitAction(game, unit)).toBe(true);
-    enemy.x = 8;
+    Object.assign(enemy, { x: 7, y: 7 });
     expect(hasUnitAction(game, unit)).toBe(false);
     unit.attacked = true;
-    enemy.x = 7;
+    enemy.x = 6;
+    enemy.y = 6;
     expect(hasUnitAction(game, unit)).toBe(false);
+    unit.xp = 2;
+    expect(hasUnitAction(game, unit)).toBe(true);
   });
 
   it("measures city capacity per city, not across the whole faction", () => {
@@ -366,7 +395,10 @@ describe("game rules", () => {
       attacker.attacked = false;
       defender.x += 1;
       expect(canAttack(game, attacker, defender)).toBe(false);
-      game.tech[faction][1] = 2;
+      game.tech[faction][1] = 2; // no technology extends attack range any more
+      revealAround(game);
+      expect(canAttack(game, attacker, defender)).toBe(false);
+      defender.x -= 1;
       revealAround(game);
       expect(canAttack(game, attacker, defender)).toBe(true);
       game.tiles[defender.y * game.size + defender.x].visible = false;
@@ -375,8 +407,6 @@ describe("game rules", () => {
       expect(canAttack(game, attacker, defender)).toBe(false);
       game.tiles[defender.y * game.size + defender.x].visible = true;
       game.tiles[defender.y * game.size + defender.x].explored = true;
-      attacker.kind = faction === "robots" ? "drone" : "junior";
-      if (faction === "robots") expect(canAttack(game, attacker, defender)).toBe(true);
     }
   });
 
@@ -433,16 +463,17 @@ describe("game rules", () => {
   it("allows three land steps around water including diagonal steps", () => {
     const game = createGame("diagonal-path", 16, "lorgoshki");
     game.tiles = game.tiles.map((tile) => ({ ...tile, terrain: "plain" }));
-    const courier = game.units[0];
-    Object.assign(courier, { kind: "courier", x: 2, y: 2 });
+    const runner = game.units[0];
+    // Coffee speed: movement ×2 (2 steps for a junior).
+    Object.assign(runner, { kind: "junior", x: 2, y: 2, coffeeMovementBoost: true });
     game.tiles[2 * game.size + 3].terrain = "water";
     game.tiles.forEach((tile) => { tile.explored = true; });
-    const path = shortestPath(game, courier, { x: 5, y: 4 }, 3);
+    const path = shortestPath(game, runner, { x: 5, y: 4 }, 3);
     expect(path).toHaveLength(3);
     expect(path?.every((step) => game.tiles[step.y * game.size + step.x].terrain !== "water")).toBe(true);
-    expect(canMoveTo(game, courier, { x: 5, y: 4 })).toBe(true);
-    expect(canMoveTo(game, courier, { x: 3, y: 2 })).toBe(false);
-    expect(canMoveTo(game, courier, { x: 6, y: 4 })).toBe(false);
+    expect(canMoveTo(game, runner, { x: 4, y: 3 })).toBe(true);
+    expect(canMoveTo(game, runner, { x: 3, y: 2 })).toBe(false);
+    expect(canMoveTo(game, runner, { x: 5, y: 4 })).toBe(false);
   });
 
   it("keeps explored fog and only reveals the player's units", () => {

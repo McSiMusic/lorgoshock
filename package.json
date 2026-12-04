@@ -7,7 +7,8 @@
     "build": "next build --webpack",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "sim": "tsx scripts/sim.ts"
+    "sim": "tsx scripts/sim.ts",
+    "art": "tsx scripts/generate-art.ts"
   },
   "dependencies": {
     "@reduxjs/toolkit": "^2.9.0",
@@ -23,6 +24,7 @@
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
+    "sharp": "^0.35.6",
     "tsx": "^4.23.15",
     "typescript": "^5.8.3",
     "vitest": "^5.1.0"

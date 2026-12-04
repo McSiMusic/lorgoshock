@@ -1,5 +1,5 @@
 import { UNIT_BY_TIER, UNIT_DEFINITIONS, type GameCommand, type GameState, type Unit } from "../model";
-import { canAttack, canHarvest, canMoveTo, cityCapacity, cityOccupancy, damage, gridDistance, healingAmount, hireCost, movementRange, shortestPath } from "../rules";
+import { canAttack, canHarvest, canMoveTo, cityCapacity, cityOccupancy, damage, gridDistance, healingAmount, hireCost, isUnitUnlocked, movementRange, shortestPath } from "../rules";
 
 export type Send = (command: GameCommand) => GameState | null;
 
@@ -58,7 +58,7 @@ export function playScriptedTurn(initial: GameState, send: Send): GameState {
   for (const base of state.bases.filter((entry) => entry.owner === me)) {
     if (base.capture || state.units.some((unit) => unit.x === base.x && unit.y === base.y)
       || cityOccupancy(state, base) >= cityCapacity(base)) continue;
-    const kind = UNIT_BY_TIER[me].filter((entry) => UNIT_DEFINITIONS[entry].unlockRank <= base.rank
+    const kind = UNIT_BY_TIER[me].filter((entry) => isUnitUnlocked(state, me, entry)
       && hireCost(state, me, entry) <= state.tokens[me]).at(-1);
     if (kind) apply({ type: "HIRE", baseId: base.id, kind });
   }

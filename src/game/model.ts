@@ -1,6 +1,6 @@
 export type Faction = "lorgoshki" | "robots";
 export type Terrain = "plain" | "forest" | "mountain" | "water";
-export type UnitKind = "junior" | "courier" | "middle" | "senior" | "workerBot" | "drone" | "vacuum";
+export type UnitKind = "junior" | "middle" | "senior" | "workerBot" | "workerBotV2" | "workerBotV3";
 export const MAP_SIZES = [8, 16, 24] as const;
 export const DEFAULT_MAP_SIZE = 8;
 export type Base = {
@@ -24,6 +24,8 @@ export type Unit = Identity & {
   kind: UnitKind;
   homeBaseId: string | null;
   hp: number;
+  /** Experience toward the next grade (0 on the last grade). */
+  xp: number;
   moved: boolean;
   attacked: boolean;
   coffeeBoostTurn?: number;
@@ -102,23 +104,43 @@ export type UnitDefinition = {
   defense: number;
   move: number;
   range: number;
-  unlockRank: number;
+  /** Technology that unlocks hiring this unit (branch index 0–2, level 1–3); null = always available. */
+  unlockTech: { branch: number; level: number } | null;
 };
 
 export const UNIT_DEFINITIONS: Record<UnitKind, UnitDefinition> = {
-  junior: { name: "Джуниор", emoji: "🧑‍💻", cost: 2, maxHp: 5, attack: 2, defense: 1, move: 1, range: 1, unlockRank: 1 },
-  courier: { name: "Курьер", emoji: "🚴", cost: 3, maxHp: 4, attack: 1, defense: 1, move: 3, range: 2, unlockRank: 1 },
-  middle: { name: "Мидл", emoji: "🧑‍🔧", cost: 5, maxHp: 10, attack: 3.5, defense: 2, move: 1, range: 1, unlockRank: 2 },
-  senior: { name: "Сеньор на галере", emoji: "🧔‍♂️", cost: 8, maxHp: 15, attack: 4.5, defense: 3, move: 1, range: 1, unlockRank: 3 },
-  workerBot: { name: "Рабочий робот", emoji: "🤖", cost: 3, maxHp: 8, attack: 2.5, defense: 2, move: 1, range: 1, unlockRank: 1 },
-  drone: { name: "Дрон-оптимизатор", emoji: "🛸", cost: 4, maxHp: 4, attack: 1, defense: 1, move: 3, range: 2, unlockRank: 2 },
-  vacuum: { name: "Пылесос с ножом", emoji: "🧹", cost: 8, maxHp: 14, attack: 4.5, defense: 3, move: 2, range: 1, unlockRank: 3 },
+  junior: { name: "Джуниор", emoji: "🧑‍💻", cost: 2, maxHp: 5, attack: 2, defense: 1, move: 1, range: 1, unlockTech: null },
+  middle: { name: "Мидл", emoji: "🧑‍🔧", cost: 5, maxHp: 10, attack: 3.5, defense: 2, move: 1, range: 1, unlockTech: { branch: 0, level: 2 } },
+  senior: { name: "Сеньор", emoji: "🧔‍♂️", cost: 8, maxHp: 15, attack: 4.5, defense: 3, move: 1, range: 1, unlockTech: { branch: 0, level: 3 } },
+  workerBot: { name: "Рабочий робот v1", emoji: "🤖", cost: 3, maxHp: 8, attack: 2.5, defense: 2, move: 1, range: 1, unlockTech: null },
+  workerBotV2: { name: "Рабочий робот v2", emoji: "🤖", cost: 5, maxHp: 11, attack: 3.5, defense: 2.5, move: 1, range: 1, unlockTech: { branch: 0, level: 2 } },
+  workerBotV3: { name: "Рабочий робот v3", emoji: "🤖", cost: 8, maxHp: 14, attack: 4.5, defense: 3, move: 1, range: 1, unlockTech: { branch: 0, level: 3 } },
 };
 
+/** Units each faction can have, in hiring-menu order. */
 export const UNIT_BY_TIER: Record<Faction, UnitKind[]> = {
-  lorgoshki: ["junior", "courier", "middle", "senior"],
-  robots: ["workerBot", "drone", "vacuum"],
+  lorgoshki: ["junior", "middle", "senior"],
+  robots: ["workerBot", "workerBotV2", "workerBotV3"],
 };
+
+/** English unit names for the log (UNIT_DEFINITIONS keeps the Russian names). */
+export const UNIT_NAMES_EN: Record<UnitKind, string> = {
+  junior: "Junior",
+  middle: "Mid-level",
+  senior: "Senior",
+  workerBot: "Worker bot v1",
+  workerBotV2: "Worker bot v2",
+  workerBotV3: "Worker bot v3",
+};
+
+/** Grade lines: a unit with enough experience is promoted to the next kind in its line. */
+export const GRADE_LINE: Record<Faction, UnitKind[]> = {
+  lorgoshki: ["junior", "middle", "senior"],
+  robots: ["workerBot", "workerBotV2", "workerBotV3"],
+};
+
+/** Experience needed to leave grade index 0 and 1 of a line. */
+export const XP_TO_PROMOTE = [2, 3] as const;
 
 export const FACTION_NAMES: Record<Faction, string> = {
   lorgoshki: "Лоргошки",
@@ -138,7 +160,8 @@ export type GameCommand =
   | { type: "HIRE"; baseId: string; kind: UnitKind }
   | { type: "EXPAND_HARVEST_RANGE"; baseId: string }
   | { type: "RESEARCH"; branch: number }
-  | { type: "COFFEE"; unitId: string; reward: "tokens" | "vision" | "movement" }
+  | { type: "COFFEE"; unitId: string; reward: "tokens" | "vision" | "movement" | "experience" }
+  | { type: "PROMOTE"; unitId: string }
   | { type: "COLLECT_COINS"; unitId: string }
   | { type: "END_TURN" };
 import type { Identity, LocalizedName } from "./names";

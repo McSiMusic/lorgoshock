@@ -3,85 +3,7 @@
 import { useState } from "react";
 import { availableTechnologyLevels } from "../game/rules";
 import type { Faction, GameState } from "../game/model";
-
-type Language = "en" | "ru";
-type Level = { name: string; detail: string };
-type Branch = { name: string; levels: [Level, Level, Level] };
-
-const TECHNOLOGIES: Record<Language, Record<Faction, [Branch, Branch, Branch]>> = {
-  ru: {
-    lorgoshki: [
-      { name: "Нетворкинг", levels: [
-        { name: "Уверенное кивание на созвонах", detail: "Кивай так убедительно, будто понял, что такое синергия. Нейтральные компании достаются сразу на 2-м уровне." },
-        { name: "Мастерство буллшит-бинго", detail: "Найди «проактивность» и «синергию» в одной вакансии. Найм дешевле на 1 токен, но не меньше 1." },
-        { name: "Продажа себя за x3 от рынка", detail: "В резюме ты не преувеличиваешь — ты масштабируешь впечатление. Нейтральные компании сразу 3-го уровня и 5 токенов подъёмных." },
-      ] },
-      { name: "Хард-скиллы", levels: [
-        { name: "Чтение документации", detail: "Пугающая, но эффективная практика. +1 к базовой атаке лоргошек против роботов; сила удара по-прежнему зависит от здоровья." },
-        { name: "Удалённый дебаг", detail: "Если ошибка не видит тебя, это не значит, что ты её не видишь. Дальность атак +1 клетка." },
-        { name: "Архитектурный надзор", detail: "Архитектор обещает критический урон и атаки по площади. Пока у него встреча о встрече: механика ещё не реализована." },
-      ] },
-      { name: "Фермерство", levels: [
-        { name: "Загон для гусей", detail: "Планируется ферма рядом с компанией и +2 к максимуму здоровья нанятых там юнитов. Гуси пока согласовывают оффер." },
-        { name: "Свободный выгул", detail: "Планируется защита от роботов и более быстрое восстановление рядом с гусями. Пернатый профсоюз ещё ведёт переговоры." },
-        { name: "Гусиный заповедник", detail: "Планируются защита от паники и возвращение в компанию с гусями. Пастбище пока на этапе планирования." },
-      ] },
-    ],
-    robots: [
-      { name: "Конструкция", levels: [
-        { name: "Влагозащита IP68", detail: "Теперь латте можно проливать с уверенностью. Вклад защиты робота в получаемый урон уменьшается на 1 с учётом здоровья. Заморозка пока не реализована." },
-        { name: "Жидкостное охлаждение", detail: "Планируется защита от заморозки и охлаждение водой. Робот уже заказал трубочки, но механика ещё не готова." },
-        { name: "Титановый экзоскелет", detail: "Планируются прочный корпус и защита от площадных атак. Экзоскелет пока проходит собеседование на прочность." },
-      ] },
-      { name: "StarLinkedIn", levels: [
-        { name: "Кабельный саботаж", detail: "Планируется отключать чужие провода без расхода действия. Пока робот может только выразительно смотреть на роутер." },
-        { name: "Дальний доступ", detail: "Планируется +1 к дальности атак и саботажа. До внедрения сигнал дальше совещательной не проходит." },
-        { name: "Отключение инфраструктуры", detail: "Планируется отключение дохода компании на ход. Кабель ещё не перерезан — юристы попросили ножницы с закруглёнными концами." },
-      ] },
-      { name: "Соцсети", levels: [
-        { name: "Демотивирующая лента", detail: "Планируется аура демотивации вокруг дронов. Алгоритм пока показывает только котиков." },
-        { name: "Вирусный негатив", detail: "Планируется массовая демотивация и сокращение движения. Публикацию пока проверяет модерация." },
-        { name: "Алгоритмический апокалипсис", detail: "Планируется ослабление компаний и урон при атаке. Алгоритм пока слишком занят рекомендациями вебинаров." },
-      ] },
-    ],
-  },
-  en: {
-    lorgoshki: [
-      { name: "Networking", levels: [
-        { name: "Confident nodding on calls", detail: "Nod as if you understand synergy. Neutral companies start at level 2." },
-        { name: "Buzzword bingo mastery", detail: "Spot 'proactive' and 'synergy' in one job ad. Recruitment costs 1 token less, to a minimum of 1." },
-        { name: "Sell yourself at 3× market rate", detail: "It's not exaggeration, it's scaling your personal brand. Neutral companies start at level 3 and grant 5 sign-on tokens." },
-      ] },
-      { name: "Hard skills", levels: [
-        { name: "Reading the documentation", detail: "A frightening but effective practice. +1 base attack against robots; damage still scales with health." },
-        { name: "Remote debugging", detail: "Just because the bug can't see you doesn't mean you can't see it. Attack range +1 tile." },
-        { name: "Architecture oversight", detail: "Critical damage and area attacks are planned. The architect is in a meeting about meetings; this mechanic isn't ready." },
-      ] },
-      { name: "Goose farming", levels: [
-        { name: "Goose pen", detail: "A company-side farm and +2 maximum health for units hired there are planned. The geese are still reviewing the offer." },
-        { name: "Free range", detail: "Robot resistance and faster recovery near geese are planned. The feathered union is still negotiating." },
-        { name: "Goose sanctuary", detail: "Panic immunity and returning to a company with geese are planned. The pasture is still on the roadmap." },
-      ] },
-    ],
-    robots: [
-      { name: "Construction", levels: [
-        { name: "IP68 waterproofing", detail: "Spill your latte with confidence. Reduces the robot defender's damage contribution by 1, scaled by health. Freezing isn't implemented yet." },
-        { name: "Liquid cooling", detail: "Freeze protection and water cooling are planned. The robot ordered straws, but the mechanic isn't ready." },
-        { name: "Titanium exoskeleton", detail: "A tougher shell and area-attack protection are planned. The exoskeleton is still interviewing for the role." },
-      ] },
-      { name: "StarLinkedIn", levels: [
-        { name: "Cable sabotage", detail: "Cutting enemy cables without spending an action is planned. For now the robot can only glare at the router." },
-        { name: "Remote access", detail: "+1 attack and sabotage range is planned. Until then the signal barely reaches the meeting room." },
-        { name: "Infrastructure blackout", detail: "Disabling a company's income for one turn is planned. Legal has requested safety scissors before cutting cables." },
-      ] },
-      { name: "Social networks", levels: [
-        { name: "Demotivating feed", detail: "A drone demotivation aura is planned. The algorithm currently recommends only cats." },
-        { name: "Viral negativity", detail: "Area demotivation and reduced movement are planned. The post is awaiting moderation." },
-        { name: "Algorithmic apocalypse", detail: "Company debuffs and damage on attack are planned. The algorithm is busy recommending webinars." },
-      ] },
-    ],
-  },
-};
+import { TECHNOLOGIES, researchCost, type Language } from "../game/technologies";
 
 function TechnologyIcon({ faction, branch, stage }: { faction: Faction; branch: number; stage: number }) {
   const icon = faction === "lorgoshki"
@@ -136,7 +58,7 @@ export default function TechnologyTree({ game, language, tokens, onResearch }: {
     const item = branch.levels[viewed];
     const implemented = viewed < availableTechnologyLevels(game.playerFaction, branchIndex);
     const researched = viewed < level;
-    const cost = (level + 1) * 5;
+    const cost = researchCost(level);
     const unavailable = level >= availableTechnologyLevels(game.playerFaction, branchIndex);
     const disabled = level >= 3 || unavailable || tokens < cost;
     const status = researched ? (ru ? "Изучено" : "Researched")
@@ -168,7 +90,7 @@ export default function TechnologyTree({ game, language, tokens, onResearch }: {
         </div>
       </div>
       <div className="technology-description" aria-live="polite">
-        <div className="technology-description-heading"><strong>{item.name}</strong><span>{status} · {(viewed + 1) * 5} T</span></div>
+        <div className="technology-description-heading"><strong>{item.name}</strong><span>{status} · {researchCost(viewed)} T</span></div>
         <p>{item.detail}</p>
         {level < 3 && !unavailable && <small>{ru ? "Кнопка изучает следующий уровень" : "The button researches the next level"}: {branch.levels[level].name}</small>}
       </div>

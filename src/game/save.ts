@@ -3,14 +3,16 @@ import { UNIT_BY_TIER, UNIT_DEFINITIONS, type GameState } from "./model";
 import { revealForBot } from "./rules";
 import { claimCityTerritory } from "./territory";
 
-export const SAVE_KEY = "lorgoshock-save-v1";
+/** v2: grades and experience (stage 2). Older saves are dropped, not migrated. */
+export const SAVE_KEY = "lorgoshock-save-v2";
+export const LEGACY_SAVE_KEYS = ["lorgoshock-save-v1"] as const;
 const faction = z.enum(["lorgoshki", "robots"]);
 const name = z.object({ en: z.string().min(1), ru: z.string().min(1) });
 const position = { x: z.number().int().nonnegative(), y: z.number().int().nonnegative() };
 const unit = z.object({
   id: z.string().min(1), name, gender: z.enum(["male", "female"]), ...position, faction,
-  kind: z.enum(["junior", "courier", "middle", "senior", "workerBot", "drone", "vacuum"]),
-  homeBaseId: z.string().nullable(), hp: z.number().positive(), moved: z.boolean(), attacked: z.boolean(),
+  kind: z.enum(["junior", "middle", "senior", "workerBot", "workerBotV2", "workerBotV3"]),
+  homeBaseId: z.string().nullable(), hp: z.number().positive(), xp: z.number().int().nonnegative(), moved: z.boolean(), attacked: z.boolean(),
   coffeeBoostTurn: z.number().int().positive().optional(),
   coffeeMovementBoost: z.boolean().optional(),
 });

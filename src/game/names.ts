@@ -22,7 +22,7 @@ const cities: Record<Faction | "neutral", string[][]> = {
   neutral: [["Stealth Startup", "Стартап-невидимка"], ["Pitch Please", "Питч Пожалуйста"], ["Unicorn Pending", "Единорог в ожидании"], ["Open Space", "Опенспейс"], ["Cloud Nine", "Облако Девять"], ["No Meeting", "Без созвонов"]],
 };
 
-function hash(value: string): number {
+export function hash(value: string): number {
   let result = 2166136261;
   for (const char of value) result = Math.imul(result ^ char.charCodeAt(0), 16777619);
   return result >>> 0;

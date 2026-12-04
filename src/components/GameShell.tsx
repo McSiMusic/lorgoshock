@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Provider, useDispatch, useSelector } from "react-redux";
-import { DEFAULT_MAP_SIZE, MAP_SIZES, UNIT_BY_TIER, UNIT_DEFINITIONS, type BotAction, type CombatEvent, type Faction, type GameCommand, type GameEvent, type GameState, type IncomeEvent, type MovementEvent, type ResourceEvent, type UnitKind } from "../game/model";
+import { DEFAULT_MAP_SIZE, MAP_SIZES, UNIT_BY_TIER, UNIT_DEFINITIONS, UNIT_NAMES_EN, type BotAction, type CombatEvent, type Faction, type GameCommand, type GameEvent, type GameState, type IncomeEvent, type MovementEvent, type ResourceEvent, type UnitKind } from "../game/model";
 import { COMBAT_DURATION, RESOURCE_DURATION, TRANSFORMATION_DURATION } from "../game/animation";
-import { SAVE_KEY, savedGameSchema } from "../game/save";
-import { attackRange, bridgeAxis, canAttack, canHarvest, canMoveTo, cityCapacity, cityOccupancy, effectiveAttack, hasUnitAction, healingAmount, hireCost, incomeForRank, progressToNextRank, resourceCity as findResourceCity, resourceCost, resourceProgress } from "../game/rules";
+import { LEGACY_SAVE_KEYS, SAVE_KEY, savedGameSchema } from "../game/save";
+import { TECHNOLOGIES } from "../game/technologies";
+import { attackRange, bridgeAxis, canAttack, canHarvest, canMoveTo, canPromote, cityCapacity, cityOccupancy, effectiveAttack, hasUnitAction, healingAmount, hireCost, incomeForRank, isUnitUnlocked, nextGrade, xpToPromote, progressToNextRank, resourceCity as findResourceCity, resourceCost, resourceProgress } from "../game/rules";
 import { unitPortraitPath } from "../game/unitArt";
 import { makeStore, resetState, setError, syncState, type AppDispatch, type RootState } from "../state/store";
 import MapView from "./MapView";
@@ -66,7 +67,12 @@ const TEXT: Record<Language, Record<string, string>> = {
     enemyCompany: "RIVAL COMPANY", enemyCompanyDetail: "The rival owns this company. Defeat any defender, then hold it until the next turn to take it over.",
     treasureTitle: "BLET-COINS", treasureDetail: "Move a unit here and wait until next turn. Click the coin icon to collect +7 tokens instead of moving.",
     coffeeTitle: "COFFEE SHOP", coffeeDetail: "Move a unit here and wait until next turn to choose a coffee-break bonus.",
-    attackStat: "ATK", rangeStat: "RANGE", droneDetail: "Fast drone: weak ranged attack (2 tiles).",
+    attackStat: "ATK", rangeStat: "RANGE",
+    xp: "XP", topGrade: "TOP GRADE", promote: "PROMOTE", firmware: "FIRMWARE UPDATE", hpTo: "HP to", requires: "Requires", experience: "+1 XP", experienceSmall: "toward promotion",
+    promoteReady: "Ready for a promotion", promoteReadyRobot: "Firmware update available", promoteHint: "A promotion restores full health and does not spend the unit's action — you can even promote right after an attack.",
+    introTitle: "Experience and grades", introText: "Units earn experience for defeating enemies (counterattacks count), taking over companies and coffee breaks. Enough experience → a promotion button: Junior → Mid-level → Senior. A promotion fully heals the unit and does not spend its action. Same salary, twice the expectations.",
+    introRobotText: "Robots earn experience for defeating enemies (counterattacks count), takeovers and coffee breaks. Enough experience → a firmware update: v1 → v2 → v3. The update fully repairs the robot and does not spend its action. Changelog: minor bug fixes.",
+    gotIt: "GOT IT",
   },
   ru: {
     strategy: "ЯРКАЯ СТРАТЕГИЯ 4X",
@@ -114,19 +120,19 @@ const TEXT: Record<Language, Record<string, string>> = {
     enemyCompany: "КОМПАНИЯ СОПЕРНИКА", enemyCompanyDetail: "Эта компания принадлежит сопернику. Победи защитника и удерживай компанию до следующего хода, чтобы её захватить.",
     treasureTitle: "BLET-КОИНЫ", treasureDetail: "Поставь сюда юнита и дождись следующего хода. Нажми на значок монеты: +7 токенов вместо движения.",
     coffeeTitle: "КОФЕЙНЯ", coffeeDetail: "Поставь сюда юнита и дождись следующего хода, чтобы выбрать бонус кофе-брейка.",
-    attackStat: "АТАКА", rangeStat: "ДАЛЬНОСТЬ", droneDetail: "Быстрый дрон: слабая дальняя атака (2 клетки).",
+    attackStat: "АТАКА", rangeStat: "ДАЛЬНОСТЬ",
+    xp: "ОПЫТ", topGrade: "МАКС. ГРЕЙД", promote: "ПОВЫШЕНИЕ", firmware: "ОБНОВИТЬ ПРОШИВКУ", hpTo: "HP до", requires: "Нужно", experience: "+1 ОПЫТ", experienceSmall: "к повышению",
+    promoteReady: "Можно повышаться", promoteReadyRobot: "Доступно обновление прошивки", promoteHint: "Повышение полностью лечит и не тратит действие юнита — можно повыситься даже сразу после атаки.",
+    introTitle: "Опыт и грейды", introText: "Юниты получают опыт за победу над врагом (ответный удар тоже считается), захват компании и кофе-брейк. Хватает опыта — появляется кнопка повышения: Джуниор → Мидл → Сеньор. Повышение полностью лечит и не тратит действие. Зарплата та же, ожидания ×2.",
+    introRobotText: "Роботы получают опыт за победу над врагом (ответный удар тоже считается), захват компании и кофе-брейк. Хватает опыта — доступно обновление прошивки: v1 → v2 → v3. Обновление полностью чинит робота и не тратит действие. Changelog: исправлены мелкие ошибки.",
+    gotIt: "ПОНЯТНО",
   },
 };
 
-const UNIT_ART: Record<UnitKind, string> = {
-  junior: "mobile-hipster-woman", courier: "mobile-courier-woman", middle: "mobile-hipster-alt", senior: "mobile-senior-hipster",
-  workerBot: "mobile-robot-worker", drone: "mobile-robot-drone", vacuum: "mobile-robot-vacuum",
-};
+const UNIT_NAMES: Record<Language, Partial<Record<UnitKind, string>>> = { en: UNIT_NAMES_EN, ru: {} };
 
-const UNIT_NAMES: Record<Language, Partial<Record<UnitKind, string>>> = {
-  en: { junior: "Junior", courier: "Courier", middle: "Mid-level", senior: "Senior", workerBot: "Worker bot", drone: "Optimizer drone", vacuum: "Blade vacuum" },
-  ru: {},
-};
+/** One-time explanation cards. Stored outside the game state so they never affect determinism. */
+const INTROS_KEY = "lorgoshock-intros";
 
 function createSeed(): string {
   return Math.random().toString(36).slice(2, 8).toUpperCase();
@@ -196,6 +202,7 @@ function GameApp() {
     setNotices((previous) => previous.filter((notice) => notice.id !== id));
   }, []);
   const [welcome, setWelcome] = useState(false);
+  const [intro, setIntro] = useState<"grades" | null>(null);
   const startingRef = useRef(false);
   const languageRef = useRef(language);
   languageRef.current = language;
@@ -277,6 +284,7 @@ function GameApp() {
     let restored: GameState | null = null;
     let savePresent = false;
     try {
+      for (const key of LEGACY_SAVE_KEYS) window.localStorage.removeItem(key);
       const raw = window.localStorage.getItem(SAVE_KEY);
       if (raw) {
         savePresent = true;
@@ -479,9 +487,33 @@ function GameApp() {
     .reduce((sum, base) => sum + incomeForRank(base.rank), 0) : 0;
   const selectedUnit = units.find((unit) => unit.id === selectedId);
   const resourceCity = game?.bases.find((base) => base.id === selectedCityId && base.owner === game.playerFaction);
-  const availableRecruit = resourceCity && game
-    ? UNIT_BY_TIER[game.playerFaction].filter((kind) => UNIT_DEFINITIONS[kind].unlockRank <= resourceCity.rank)
-    : [];
+  const availableRecruit = resourceCity && game ? UNIT_BY_TIER[game.playerFaction] : [];
+  /** Why a grade cannot be hired yet, e.g. "Requires Networking 2"; null when it is unlocked. */
+  const lockReason = (kind: UnitKind): string | null => {
+    const unlock = UNIT_DEFINITIONS[kind].unlockTech;
+    if (!game || !unlock || isUnitUnlocked(game, game.playerFaction, kind)) return null;
+    return `${text.requires}: ${TECHNOLOGIES[language][game.playerFaction][unlock.branch].name} ${unlock.level}`;
+  };
+  const promotable = selectedUnit && game && selectedUnit.faction === game.playerFaction && canPromote(game, selectedUnit) ? selectedUnit : undefined;
+  const promotedKind = promotable ? nextGrade(promotable) : null;
+  // First XP of the match (or a ready promotion): explain grades once per browser.
+  const firstExperience = Boolean(game?.units.some((unit) => unit.faction === game.playerFaction && unit.xp > 0));
+  useEffect(() => {
+    if (!firstExperience || welcome) return;
+    try {
+      const seen: unknown = JSON.parse(window.localStorage.getItem(INTROS_KEY) ?? "[]");
+      const list = Array.isArray(seen) ? seen.filter((entry): entry is string => typeof entry === "string") : [];
+      if (list.includes("grades")) return;
+      window.localStorage.setItem(INTROS_KEY, JSON.stringify([...list, "grades"]));
+    } catch {
+      // Without storage the card may repeat in a later game; that is harmless.
+    }
+    setIntro("grades");
+  }, [firstExperience, welcome]);
+  const xpLabel = (unit: { faction: Faction; kind: UnitKind; xp: number }) => {
+    const needed = xpToPromote(unit);
+    return needed === null ? text.topGrade : `${text.xp} ${unit.xp}/${needed}`;
+  };
   const knownBases = game?.bases.filter((base) => base.owner === game.playerFaction || game.tiles[base.y * game.size + base.x]?.explored) ?? [];
   const enemyBases = knownBases.filter((base) => base.owner === game?.botFaction).length;
   const neutralBases = knownBases.filter((base) => base.owner === null).length;
@@ -683,7 +715,7 @@ function GameApp() {
             <span>DEBUG · {text.revealMap}</span>
             <input type="checkbox" role="switch" checked={revealMap} onChange={(event) => setRevealMap(event.target.checked)} aria-label={text.revealMapHint} />
           </label>
-          <MapView game={game} selected={selectedUnit ? { x: selectedUnit.x, y: selectedUnit.y } : selectedPosition} selectedUnitId={selectedId} selectedCityId={resourceCity?.id ?? (!selectedUnit && inspectedBase?.owner === game.botFaction ? inspectedBase.id : null)} language={language} revealMap={revealMap} combatEvents={combatEvents} resourceEvents={resourceEvents} incomeEvents={incomeEvents} movementEvents={movementEvents} focusTarget={focusTarget} onFocusArrived={focusArrived} onIncomeArrived={incomeArrived} onResourceArrived={resourceArrived} onAnimationsFinished={animationsFinished} onTileClick={selectTile} onSelectCoffee={(unitId) => { setSelectedCoffeeId(unitId); setSelectedId(null); setSelectedPosition(null); setSelectedCityId(null); setSelectedResource(null); setPanel(null); }} onCapture={(baseId, unitId) => send({ type: "CAPTURE", baseId, unitId })} onCollectCoins={(unitId) => send({ type: "COLLECT_COINS", unitId })} />
+          <MapView game={game} selected={selectedUnit ? { x: selectedUnit.x, y: selectedUnit.y } : selectedPosition} selectedUnitId={selectedId} selectedCityId={resourceCity?.id ?? (!selectedUnit && inspectedBase?.owner === game.botFaction ? inspectedBase.id : null)} language={language} revealMap={revealMap} combatEvents={combatEvents} resourceEvents={resourceEvents} incomeEvents={incomeEvents} movementEvents={movementEvents} focusTarget={focusTarget} onFocusArrived={focusArrived} onIncomeArrived={incomeArrived} onResourceArrived={resourceArrived} onAnimationsFinished={animationsFinished} onTileClick={selectTile} onSelectCoffee={(unitId) => { setSelectedCoffeeId(unitId); setSelectedId(null); setSelectedPosition(null); setSelectedCityId(null); setSelectedResource(null); setPanel(null); }} onCapture={(baseId, unitId) => send({ type: "CAPTURE", baseId, unitId })} onCollectCoins={(unitId) => send({ type: "COLLECT_COINS", unitId })} onPromote={(unitId) => send({ type: "PROMOTE", unitId })} />
           <div className="map-legend"><span><i className="legend-human" />{text.yourTeam}</span><span><i className="legend-enemy" />{text.rival}</span><span><i className="legend-neutral" />{text.neutral}</span><span><i className="legend-fog" />{text.fog}</span></div>
           <div className="map-tip">{text.tip}</div>
           {resourceCity && <div className="context-actions" aria-label={text.train}>
@@ -694,12 +726,12 @@ function GameApp() {
             </div>
             <div className="context-options">
               {availableRecruit.map((kind) => {
-                const definition = UNIT_DEFINITIONS[kind];
                 const cost = hireCost(game, game.playerFaction, kind);
-                return <button type="button" className="context-option" key={kind} title={kind === "drone" ? text.droneDetail : undefined} aria-label={`${unitName(kind)} · ${cost} ${text.tokens}${kind === "drone" ? ` · ${text.droneDetail}` : ""}`}
-                  disabled={displayedTokens < cost || cityRecruitLimitReached || cityOccupied || Boolean(resourceCity.capture)}
+                const locked = lockReason(kind);
+                return <button type="button" className={`context-option${locked ? " locked-option" : ""}`} key={kind} aria-label={`${unitName(kind)} · ${locked ?? `${cost} ${text.tokens}`}`}
+                  disabled={Boolean(locked) || displayedTokens < cost || cityRecruitLimitReached || cityOccupied || Boolean(resourceCity.capture)}
                   onClick={() => send({ type: "HIRE", baseId: resourceCity.id, kind })}>
-                  <img src={`game-art/units/${UNIT_ART[kind]}.png`} alt="" /><strong>{unitName(kind)}</strong><small>{cost} T{kind === "drone" ? ` · ${text.rangeStat} ${definition.range}` : ""}</small>
+                  <img src={unitPortraitPath({ kind, gender: "female" })} alt="" /><strong>{unitName(kind)}</strong><small>{locked ?? `${cost} T`}</small>
                 </button>;
               })}
               {resourceCity.resourceRange === 3 && <button type="button" className="context-option" disabled={displayedTokens < 10}
@@ -744,6 +776,7 @@ function GameApp() {
               <button type="button" className="context-option" disabled={coffeeUnit?.moved || coffeeUnit?.attacked} onClick={() => send({ type: "COFFEE", unitId: selectedCoffee.unitId, reward: "tokens" })}><span>◈</span><strong>{text.bonus}</strong><small>+8</small></button>
               <button type="button" className="context-option" disabled={coffeeUnit?.moved || coffeeUnit?.attacked} onClick={() => send({ type: "COFFEE", unitId: selectedCoffee.unitId, reward: "vision" })}><span>◎</span><strong>{game.playerFaction === "robots" ? text.wifi : text.balcony}</strong><small>{text.scouting}</small></button>
               <button type="button" className="context-option" disabled={coffeeUnit?.moved || coffeeUnit?.attacked || coffeeUnit?.coffeeMovementBoost} onClick={() => send({ type: "COFFEE", unitId: selectedCoffee.unitId, reward: "movement" })}><span>↗</span><strong>{text.speed}</strong><small>×2 ∞</small></button>
+              <button type="button" className="context-option" disabled={!coffeeUnit || coffeeUnit.moved || coffeeUnit.attacked || xpToPromote(coffeeUnit) === null} onClick={() => send({ type: "COFFEE", unitId: selectedCoffee.unitId, reward: "experience" })}><span>★</span><strong>{text.experience}</strong><small>{coffeeUnit && xpToPromote(coffeeUnit) === null ? text.topGrade : text.experienceSmall}</small></button>
             </div>
           </div>}
           {selectedCoins && selectedUnit && <div className="context-actions" aria-label={text.collectCoins}>
@@ -752,7 +785,15 @@ function GameApp() {
               <img src="game-art/world/blet-coins.png" alt="" /><strong>{text.collectCoins}</strong><small>+7</small>
             </button></div>
           </div>}
-          {selectedUnit?.kind === "drone" && !selectedCapture && !selectedCoffee && !selectedCoins && <div className="context-actions" aria-label={unitName("drone")}><div className="context-title">{selectedUnit.name[language]} · {text.droneDetail} · {text.attackStat} {UNIT_DEFINITIONS.drone.attack} · {text.rangeStat} {attackRange(game, selectedUnit)}</div></div>}
+          {promotable && promotedKind && <div className="context-actions promote-status" role="status">
+            <div className="context-title">{game.playerFaction === "robots" ? text.promoteReadyRobot : text.promoteReady} · {xpLabel(promotable)}</div>
+            <p>{text.promoteHint}</p>
+            <div className="context-options"><button type="button" className="context-option promote-action" onClick={() => send({ type: "PROMOTE", unitId: promotable.id })}>
+              <img src={unitPortraitPath({ kind: promotedKind, gender: promotable.gender })} alt="" />
+              <strong>{game.playerFaction === "robots" ? text.firmware : text.promote} → {unitName(promotedKind)}</strong>
+              <small>+{UNIT_DEFINITIONS[promotedKind].maxHp - promotable.hp} · {text.hpTo} {UNIT_DEFINITIONS[promotedKind].maxHp}</small>
+            </button></div>
+          </div>}
           {!selectedUnit && !resourceCity && !selectedResource && inspectedTile && (inspectedTile.explored || revealMap) && (inspectedBase || (inspectedTile.poi && !inspectedTile.poiClaimed) || inspectedEnemy) && <div className="context-actions" aria-label={inspectedBase ? (inspectedBase.owner ? text.enemyCompany : text.startupTitle) : inspectedEnemy ? text.opponent : inspectedTile.poi === "treasury" ? text.treasureTitle : text.coffeeTitle}>
             {inspectedEnemy && <div className="context-title">{inspectedEnemy.name[language]} · {unitName(inspectedEnemy.kind)} · {inspectedEnemy.hp}/{UNIT_DEFINITIONS[inspectedEnemy.kind].maxHp} HP</div>}
             {inspectedBase && <><div className="context-title">{inspectedBase.name[language]} · {inspectedBase.owner ? text.enemyCompany : text.startupTitle}</div>
@@ -763,7 +804,7 @@ function GameApp() {
           <div className="action-bar">
             <div className="selection-summary">
               {resourceCity ? <span className="action-hint">{text.cityResources}</span>
-                : selectedUnit ? <><img className="selection-portrait" src={unitPortraitPath(selectedUnit)} alt="" /><span><strong>{selectedUnit.name[language]} · {unitName(selectedUnit.kind)}</strong><small>{hasUnitAction(game, selectedUnit) ? text.ready : text.spent} · {selectedUnit.hp}/{UNIT_DEFINITIONS[selectedUnit.kind].maxHp} HP · {text.attackStat} {Number(effectiveAttack(game, selectedUnit).toFixed(1))} · {text.rangeStat} {attackRange(game, selectedUnit)}</small></span></>
+                : selectedUnit ? <><img className="selection-portrait" src={unitPortraitPath(selectedUnit)} alt="" /><span><strong>{selectedUnit.name[language]} · {unitName(selectedUnit.kind)}</strong><small>{hasUnitAction(game, selectedUnit) ? text.ready : text.spent} · {selectedUnit.hp}/{UNIT_DEFINITIONS[selectedUnit.kind].maxHp} HP · {text.attackStat} {Number(effectiveAttack(game, selectedUnit).toFixed(1))} · {xpLabel(selectedUnit)}</small></span></>
                 : <span className="action-hint">{selectedPosition ? text.empty : text.tip}</span>}
             </div>
             {selectedUnit && <button type="button" className="action-button heal-action" disabled={selectedUnit.moved || selectedUnit.attacked || healingAmount(game, selectedUnit) <= 0}
@@ -796,6 +837,7 @@ function GameApp() {
         </section>
       </div>}
       {welcome && game.status === "running" && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="welcome-title"><h2 id="welcome-title">{text.welcomeTitle}</h2><p>{text.welcomeText}</p><button className="launch-button" type="button" onClick={() => setWelcome(false)}>{text.close} <span>↗</span></button></section></div>}
+      {intro === "grades" && !welcome && game.status === "running" && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="intro-title"><h2 id="intro-title">{text.introTitle}</h2><p>{game.playerFaction === "robots" ? text.introRobotText : text.introText}</p><button className="launch-button" type="button" onClick={() => setIntro(null)}>{text.gotIt} <span>↗</span></button></section></div>}
       {game.status !== "running" && !resultPending && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title"><div className="coffee-cup">{game.status === "won" ? "🏆" : "🤖"}</div><div className="eyebrow">{game.status === "won" ? text.statusWin : text.statusLost}</div><h2 id="result-title">{game.status === "won" ? text.won : text.lost}</h2><button className="launch-button" type="button" onClick={clearGame}>{text.next} <span>↗</span></button></section></div>}
       {error && <div className="error-toast" role="alert">{error}<button type="button" onClick={() => dispatch(setError(null))}>✕</button></div>}
       {replaying && <div className="ai-playback-block" role="status" aria-label={text.opponentTurn} />}

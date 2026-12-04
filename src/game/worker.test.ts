@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { BotAction, CombatEvent, GameCommand, GameState, IncomeEvent, MovementEvent, ResourceEvent } from "./model";
+import { UNIT_DEFINITIONS, type BotAction, type CombatEvent, type GameCommand, type GameState, type IncomeEvent, type MovementEvent, type ResourceEvent } from "./model";
 import { movementRange, revealAround } from "./rules";
 import { savedGameSchema } from "./save";
 import { claimCityTerritory } from "./territory";
@@ -154,11 +154,11 @@ describe("game worker commands", () => {
     const worker = await createWorker();
     const game = worker.send({ type: "START", seed: "death-notices", size: 16, faction: "lorgoshki" }).state!;
     const [attacker, defender] = game.units;
-    Object.assign(defender, { x: attacker.x + 1, y: attacker.y, hp: 8, kind: "drone" });
+    Object.assign(defender, { x: attacker.x + 1, y: attacker.y, hp: 8, kind: "workerBot" });
     revealAround(game);
     const hit = worker.send({ type: "ATTACK", unitId: attacker.id, x: defender.x, y: defender.y });
     expect(hit.events).toEqual([]);
-    Object.assign(attacker, { attacked: false, moved: false, hp: 10 });
+    Object.assign(attacker, { attacked: false, moved: false, hp: 5 });
     defender.hp = 1;
     const kill = worker.send({ type: "ATTACK", unitId: attacker.id, x: defender.x, y: defender.y });
     expect(kill.events?.some((event) => event.en.includes(defender.name.en) && event.en.includes("unplugged"))).toBe(true);
@@ -202,50 +202,32 @@ describe("game worker commands", () => {
     expect(game.bases.some((city) => city.owner === null)).toBe(true);
   });
 
-  it("keeps a courier in place after a ranged lethal attack", async () => {
+  it.each([
+    ["lorgoshki", "middle", "senior"],
+    ["robots", "workerBotV2", "workerBotV3"],
+  ] as const)("unlocks %s grades by research, not by company level", async (faction, second, third) => {
     const worker = await createWorker();
-    const game = worker.send({ type: "START", seed: "ranged-kill", size: 16, faction: "lorgoshki" }).state!;
-    const [attacker, defender] = game.units;
-    Object.assign(attacker, { kind: "courier" });
-    Object.assign(defender, { x: attacker.x + 2, y: attacker.y, hp: 1 });
-    game.tech.lorgoshki[1] = 1;
-    revealAround(game);
-    game.tiles[defender.y * game.size + defender.x].visible = true;
-    const position = { x: attacker.x, y: attacker.y };
-    expect(worker.send({ type: "ATTACK", unitId: attacker.id, x: defender.x, y: defender.y }).type).toBe("STATE");
-    expect({ x: attacker.x, y: attacker.y }).toEqual(position);
-    expect(game.units).not.toContain(defender);
-  });
-
-  it("keeps ordinary units in place after a researched ranged lethal attack", async () => {
-    const worker = await createWorker();
-    const game = worker.send({ type: "START", seed: "ordinary-ranged-kill", size: 16, faction: "lorgoshki" }).state!;
-    const [attacker, defender] = game.units;
-    Object.assign(attacker, { x: 5, y: 5 });
-    Object.assign(defender, { x: 7, y: 5, hp: 1 });
-    game.tech.lorgoshki[1] = 2;
-    game.tiles[5 * game.size + 7].explored = true;
-    const result = worker.send({ type: "ATTACK", unitId: attacker.id, x: defender.x, y: defender.y });
-    expect(result.combatEvents?.[0].advance).toBe(false);
-    expect({ x: attacker.x, y: attacker.y }).toEqual({ x: 5, y: 5 });
-  });
-
-  it("requires level 2 for middle and level 3 for senior", async () => {
-    const worker = await createWorker();
-    const game = worker.send({ type: "START", seed: "unit-level", size: 16, faction: "lorgoshki" }).state!;
+    const game = worker.send({ type: "START", seed: "unit-level", size: 16, faction }).state!;
     const base = game.bases[0];
     game.units[0].x += 1;
-    game.tokens.lorgoshki = 30;
-    expect(worker.send({ type: "HIRE", baseId: base.id, kind: "middle" }).type).toBe("ERROR");
-    expect(worker.send({ type: "HIRE", baseId: base.id, kind: "senior" }).type).toBe("ERROR");
-    expect(worker.send({ type: "HIRE", baseId: base.id, kind: "workerBot" }).type).toBe("ERROR");
-    base.rank = 2;
-    expect(worker.send({ type: "HIRE", baseId: base.id, kind: "senior" }).type).toBe("ERROR");
-    expect(worker.send({ type: "HIRE", baseId: base.id, kind: "middle" }).type).toBe("STATE");
-    const middle = game.units.find((unit) => unit.kind === "middle")!;
-    middle.x += 2;
-    base.rank = 3;
-    expect(worker.send({ type: "HIRE", baseId: base.id, kind: "senior" }).type).toBe("STATE");
+    game.tokens[faction] = 60;
+    base.rank = 4;
+    expect(worker.send({ type: "HIRE", baseId: base.id, kind: second }).type).toBe("ERROR");
+    expect(worker.send({ type: "HIRE", baseId: base.id, kind: faction === "robots" ? "middle" : "workerBot" }).type).toBe("ERROR");
+    base.rank = 1;
+    expect(worker.send({ type: "RESEARCH", branch: 0 }).type).toBe("STATE");
+    expect(worker.send({ type: "HIRE", baseId: base.id, kind: second }).type).toBe("ERROR");
+    expect(worker.send({ type: "RESEARCH", branch: 0 }).type).toBe("STATE");
+    expect(worker.send({ type: "HIRE", baseId: base.id, kind: third }).type).toBe("ERROR");
+    const tokens = game.tokens[faction];
+    expect(worker.send({ type: "HIRE", baseId: base.id, kind: second }).type).toBe("STATE");
+    expect(game.tokens[faction]).toBe(tokens - UNIT_DEFINITIONS[second].cost);
+    const hired = game.units.find((unit) => unit.kind === second)!;
+    expect(hired.xp).toBe(0);
+    hired.x += 2;
+    base.rank = 2; // capacity only
+    expect(worker.send({ type: "RESEARCH", branch: 0 }).type).toBe("STATE");
+    expect(worker.send({ type: "HIRE", baseId: base.id, kind: third }).type).toBe("STATE");
   });
 
   it.each(["lorgoshki", "robots"] as const)("limits %s recruitment by city occupancy", async (faction) => {
@@ -289,21 +271,6 @@ describe("game worker commands", () => {
     expect(defender.hp).toBeLessThan(hp);
     expect(attacker.attacked).toBe(true);
     expect(worker.send({ type: "ATTACK", unitId: attacker.id, x: defender.x, y: defender.y }).type).toBe("ERROR");
-  });
-
-  it("allows a drone to attack at range without advancing after a kill", async () => {
-    const worker = await createWorker();
-    const game = worker.send({ type: "START", seed: "drone-ranged", size: 16, faction: "robots" }).state!;
-    const [drone, enemy] = game.units;
-    Object.assign(drone, { kind: "drone" });
-    Object.assign(enemy, { x: drone.x + 2, y: drone.y, hp: 1 });
-    game.tiles[enemy.y * game.size + enemy.x].visible = true;
-    const origin = { x: drone.x, y: drone.y };
-    const result = worker.send({ type: "ATTACK", unitId: drone.id, x: enemy.x, y: enemy.y });
-    expect(result.type).toBe("STATE");
-    expect(game.units).not.toContain(enemy);
-    expect(result.combatEvents?.[0]).toMatchObject({ lethal: true, advance: false });
-    expect({ x: drone.x, y: drone.y }).toEqual(origin);
   });
 
   it.each(["robots", "lorgoshki"] as const)("AI %s moves toward and captures a nearby startup instead of camping its company", async (botFaction) => {
@@ -362,13 +329,13 @@ describe("game worker commands", () => {
     expect(response.movementEvents).toEqual([]);
   });
 
-  it.each(["own", "neutral", "enemy"] as const)("allows a courier to enter a free %s company", async (ownership) => {
+  it.each(["own", "neutral", "enemy"] as const)("allows a unit to enter a free %s company", async (ownership) => {
     const worker = await createWorker();
     const game = worker.send({ type: "START", seed: "courier-city", size: 16, faction: "lorgoshki" }).state!;
     const base = game.bases.find((entry) => ownership === "own" ? entry.owner === game.playerFaction
       : ownership === "enemy" ? entry.owner === game.botFaction : entry.owner === null)!;
     const [courier, bot] = game.units;
-    Object.assign(courier, { kind: "courier", x: base.x - 1, y: base.y });
+    Object.assign(courier, { kind: "junior", x: base.x - 1, y: base.y });
     Object.assign(bot, { x: 0, y: 0 });
     Object.assign(game.tiles[courier.y * game.size + courier.x], { terrain: "plain" });
     Object.assign(game.tiles[base.y * game.size + base.x], { terrain: "plain" });
@@ -377,19 +344,19 @@ describe("game worker commands", () => {
     expect({ x: courier.x, y: courier.y }).toEqual({ x: base.x, y: base.y });
   });
 
-  it.each(["coffee", "company"] as const)("moves a courier to an explored %s outside current vision", async (destination) => {
+  it.each(["coffee", "company"] as const)("moves a unit to an explored %s outside current vision", async (destination) => {
     const worker = await createWorker();
     const game = worker.send({ type: "START", seed: `explored-${destination}`, size: 16, faction: "lorgoshki" }).state!;
     const [courier, bot] = game.units;
-    Object.assign(courier, { kind: "courier", x: 5, y: 5, moved: false, attacked: false });
+    Object.assign(courier, { kind: "junior", x: 5, y: 5, moved: false, attacked: false, coffeeMovementBoost: true });
     Object.assign(bot, { x: 14, y: 14 });
     game.bases = game.bases.slice(0, 2);
     for (const tile of game.tiles) Object.assign(tile, { terrain: "plain", poi: null, explored: true, visible: false });
-    const target = game.tiles[5 * game.size + 8];
+    const target = game.tiles[5 * game.size + 7];
     if (destination === "coffee") target.poi = "coffee";
-    else Object.assign(game.bases[0], { x: 8, y: 5 });
-    expect(worker.send({ type: "MOVE", unitId: courier.id, x: 8, y: 5 }).type).toBe("STATE");
-    expect({ x: courier.x, y: courier.y }).toEqual({ x: 8, y: 5 });
+    else Object.assign(game.bases[0], { x: 7, y: 5 });
+    expect(worker.send({ type: "MOVE", unitId: courier.id, x: 7, y: 5 }).type).toBe("STATE");
+    expect({ x: courier.x, y: courier.y }).toEqual({ x: 7, y: 5 });
     if (destination === "coffee") expect(game.coffeeBreaks[0]?.unitId).toBe(courier.id);
   });
 
@@ -397,18 +364,18 @@ describe("game worker commands", () => {
     const worker = await createWorker();
     const game = worker.send({ type: "START", seed: "unexplored-move", size: 16, faction: "lorgoshki" }).state!;
     const unit = game.units[0];
-    Object.assign(unit, { kind: "courier", x: 5, y: 5 });
+    Object.assign(unit, { kind: "junior", x: 5, y: 5, coffeeMovementBoost: true });
     const target = game.tiles[5 * game.size + 7];
     Object.assign(target, { terrain: "plain", explored: false, visible: false });
     expect(worker.send({ type: "MOVE", unitId: unit.id, x: 7, y: 5 }).type).toBe("ERROR");
   });
 
-  it("rejects a courier entering a company occupied by a friendly unit", async () => {
+  it("rejects a unit entering a company occupied by a friendly unit", async () => {
     const worker = await createWorker();
     const game = worker.send({ type: "START", seed: "occupied-company", size: 16, faction: "lorgoshki" }).state!;
     const [courier, bot] = game.units;
     const base = game.bases[0];
-    Object.assign(courier, { kind: "courier", x: base.x + 1, y: base.y });
+    Object.assign(courier, { kind: "junior", x: base.x + 1, y: base.y });
     game.units.push({ ...courier, id: "occupant", x: base.x, y: base.y });
     Object.assign(bot, { x: 0, y: 0 });
     game.tiles[courier.y * game.size + courier.x].terrain = "plain";
@@ -542,15 +509,14 @@ describe("game worker commands", () => {
     expect(result.botActions?.some((action) => action.combatEvents.length > 0)).toBe(false);
   });
 
-  it("applies researched attack range to counterattacks", async () => {
+  it("lets a defender strike back only within its own range", async () => {
     const worker = await createWorker();
-    const game = worker.send({ type: "START", seed: "counterattack-upgrade", size: 16, faction: "lorgoshki" }).state!;
+    const game = worker.send({ type: "START", seed: "counterattack-range", size: 16, faction: "lorgoshki" }).state!;
     const [attacker, defender] = game.units;
-    Object.assign(attacker, { kind: "courier", hp: 4, x: 6, y: 6 });
-    Object.assign(defender, { kind: "workerBot", hp: 8, x: 8, y: 6 });
-    game.bases = game.bases.filter((base) => base.x !== 8 || base.y !== 6);
-    game.tiles[6 * game.size + 8].explored = true;
-    game.tech.robots[1] = 2;
+    Object.assign(attacker, { kind: "senior", hp: 15, x: 6, y: 6 });
+    Object.assign(defender, { kind: "workerBot", hp: 8, x: 7, y: 6 });
+    game.bases = game.bases.filter((base) => base.x !== 7 || base.y !== 6);
+    game.tiles[6 * game.size + 7].explored = true;
     const result = worker.send({ type: "ATTACK", unitId: attacker.id, x: defender.x, y: defender.y });
     expect(result.combatEvents?.map((event) => event.counterattack)).toEqual([false, true]);
   });
@@ -720,13 +686,15 @@ describe("game worker commands", () => {
     expect(game.tokens.lorgoshki).toBe(5);
   });
 
-  it("applies networking bonuses to neutral captures and discounted hiring", async () => {
+  it("applies Networking 1 to neutral captures without discounts or bonus tokens", async () => {
     const worker = await createWorker();
     const game = worker.send({ type: "START", seed: "networking", size: 16, faction: "lorgoshki" }).state!;
     game.tokens.lorgoshki = 50;
     expect(worker.send({ type: "RESEARCH", branch: 0 }).type).toBe("STATE");
     expect(worker.send({ type: "RESEARCH", branch: 0 }).type).toBe("STATE");
     expect(worker.send({ type: "RESEARCH", branch: 0 }).type).toBe("STATE");
+    expect(worker.send({ type: "RESEARCH", branch: 0 }).type).toBe("ERROR");
+    expect(worker.send({ type: "RESEARCH", branch: 1 }).type).toBe("ERROR");
     expect(worker.send({ type: "RESEARCH", branch: 2 }).type).toBe("ERROR");
     const base = game.bases.find((city) => city.owner === null)!;
     const unit = game.units[0];
@@ -734,11 +702,11 @@ describe("game worker commands", () => {
     base.capture = { unitId: unit.id, faction: unit.faction, readyTurn: game.turn };
     const before = game.tokens.lorgoshki;
     expect(worker.send({ type: "CAPTURE", baseId: base.id, unitId: unit.id }).type).toBe("STATE");
-    expect(base.rank).toBe(3);
-    expect(game.tokens.lorgoshki).toBe(before + 5);
+    expect(base.rank).toBe(2);
+    expect(game.tokens.lorgoshki).toBe(before);
     unit.x += 1;
     expect(worker.send({ type: "HIRE", baseId: base.id, kind: "junior" }).type).toBe("STATE");
-    expect(game.tokens.lorgoshki).toBe(before + 4);
+    expect(game.tokens.lorgoshki).toBe(before - UNIT_DEFINITIONS.junior.cost);
   });
 
   it("rejects an unsupported token reward without spending or consuming the resource", async () => {
@@ -869,8 +837,8 @@ describe("game worker commands", () => {
     const game = worker.send({ type: "START", seed: "training", size: 16, faction: "lorgoshki" }).state!;
     const base = game.bases[0];
     Object.assign(game.units[0], { x: base.x + 1, y: base.y });
-    expect(worker.send({ type: "HIRE", baseId: base.id, kind: "courier" }).type).toBe("STATE");
-    const recruit = game.units.find((unit) => unit.kind === "courier")!;
+    expect(worker.send({ type: "HIRE", baseId: base.id, kind: "junior" }).type).toBe("STATE");
+    const recruit = game.units.find((unit) => unit.id !== game.units[0].id && unit.faction === "lorgoshki" && unit.homeBaseId === base.id && unit.moved)!;
     expect(recruit.homeBaseId).toBe(base.id);
     expect(recruit.moved).toBe(true);
     expect(recruit.attacked).toBe(true);

@@ -6,8 +6,8 @@ import { OutlineFilter } from "pixi-filters";
 import { createIsometricGrid, fleePosition, initialMapZoom, screenToTile, tileCenter } from "../game/isometric";
 import { buildingKind, buildingLayout } from "../game/buildings";
 import { BOT_FOCUS_DURATION, COMBAT_DURATION, FOG_REVEAL_DURATION, INCOME_DURATION, RESOURCE_ARRIVAL, RESOURCE_DURATION, TRANSFORMATION_DURATION, advancePosition, fogRevealAlpha, incomeCoinAmount, incomeCoinCount, incomeCoinProgress, resourceStarProgress, transformationFrame } from "../game/animation";
-import { UNIT_DEFINITIONS, type Base, type CombatEvent, type GameState, type IncomeEvent, type MovementEvent, type ResourceEvent, type Terrain, type Unit } from "../game/model";
-import { canAttack, canMoveTo, cityCapacity, cityOccupancy, damage, gridDistance, hasCover, hasUnitAction, resourceCity } from "../game/rules";
+import { UNIT_DEFINITIONS, type Base, type CombatEvent, type GameState, type IncomeEvent, type MovementEvent, type ResourceEvent, type Terrain, type Unit, type UnitKind } from "../game/model";
+import { canAttack, canMoveTo, canPromote, cityCapacity, cityOccupancy, damage, gridDistance, hasCover, hasUnitAction, nextGrade, resourceCity } from "../game/rules";
 import { territoryEdges } from "../game/territory";
 import { UNIT_ART_FILES, unitArtKey } from "../game/unitArt";
 
@@ -31,7 +31,28 @@ type Props = {
   onSelectCoffee: (unitId: string) => void;
   onCapture: (baseId: string, unitId: string) => void;
   onCollectCoins: (unitId: string) => void;
+  onPromote: (unitId: string) => void;
 };
+
+const PROMOTE_ICONS: Partial<Record<UnitKind, "promoteMiddle" | "promoteSenior" | "promoteBotV2" | "promoteBotV3">> = {
+  middle: "promoteMiddle",
+  senior: "promoteSenior",
+  workerBotV2: "promoteBotV2",
+  workerBotV3: "promoteBotV3",
+};
+
+/** Player units that can be promoted right now (the icon is drawn above them and is tappable). */
+function promotableUnits(game: GameState): Unit[] {
+  return game.units.filter((unit) => unit.faction === game.playerFaction && game.activeFaction === game.playerFaction
+    && canPromote(game, unit));
+}
+
+/** Where the promotion icon of a unit sits: bottom-centre anchor, left of the unit so it does not cover coffee/coin icons. */
+function promoteIconFrame(grid: ReturnType<typeof createIsometricGrid>, game: GameState, unit: Unit): { x: number; y: number; width: number; height: number } {
+  const { x, y } = unitPlacement(grid, game, unit);
+  const size = Math.max(16, grid.tileWidth * 0.9);
+  return { x: x - grid.tileWidth * 0.42, y: y - grid.tileHeight * 2.3, width: size, height: size };
+}
 
 const ART_FILES = {
   units: UNIT_ART_FILES,
@@ -72,6 +93,11 @@ const ART_FILES = {
     robot2: "world/city-robot-2.png",
     robot3: "world/city-robot-3.png",
     sweat: "world/sweat.png",
+    // Promotion icons over a unit (MID / SEN / v2 / v3).
+    promoteMiddle: "world/promote-middle.png",
+    promoteSenior: "world/promote-senior.png",
+    promoteBotV2: "world/promote-bot-v2.png",
+    promoteBotV3: "world/promote-bot-v3.png",
   },
 } as const;
 
@@ -484,7 +510,7 @@ function drawCombat(
   progress: number,
 ): void {
   const { attacker, defender } = event;
-  const melee = attacker.kind !== "courier" && attacker.kind !== "drone" && gridDistance(attacker, defender) === 1;
+  const melee = gridDistance(attacker, defender) === 1;
   if (event.lethal) {
     if (attacker.faction === "lorgoshki" && !melee && progress < 0.68) {
       const from = unitPlacement(grid, game, attacker);
@@ -737,6 +763,15 @@ function drawLatest(
     icon.filters = [outline()];
     floatingIcons.push({ sprite: icon, y: iconY, phase, amplitude: 3 / zoom });
   }
+  for (const unit of promotableUnits(game)) {
+    const next = nextGrade(unit);
+    const key = next ? PROMOTE_ICONS[next] : undefined;
+    if (!key) continue;
+    const frame = promoteIconFrame(grid, game, unit);
+    const icon = addWorldSprite(root, art[key], frame.x, frame.y, frame.width, frame.height);
+    icon.filters = [outline()];
+    floatingIcons.push({ sprite: icon, y: frame.y, phase: (unit.x * 13 + unit.y * 7) * 0.21, amplitude: 3 / zoom });
+  }
   const selectedInCombat = combat && (selectedUnitId === combat.event.attacker.id || selectedUnitId === combat.event.defender.id);
   if (combat && !selectedInCombat) drawCombat(root, grid, game, art, combat.event, combat.progress);
   for (const base of game.bases) drawCaptureBadge(root, grid, game, base, art, revealMap, floatingIcons, zoom);
@@ -785,7 +820,7 @@ function drawLatest(
   for (const income of activeIncome) drawIncomeEffect(root, grid, income, wallet, performance.now(), zoom);
 }
 
-export default function MapView({ game, selected, selectedUnitId, selectedCityId, language, revealMap, combatEvents, resourceEvents, incomeEvents, movementEvents, focusTarget, onFocusArrived, onIncomeArrived, onResourceArrived, onAnimationsFinished, onTileClick, onSelectCoffee, onCapture, onCollectCoins }: Props) {
+export default function MapView({ game, selected, selectedUnitId, selectedCityId, language, revealMap, combatEvents, resourceEvents, incomeEvents, movementEvents, focusTarget, onFocusArrived, onIncomeArrived, onResourceArrived, onAnimationsFinished, onTileClick, onSelectCoffee, onCapture, onCollectCoins, onPromote }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<Application | null>(null);
   const rootRef = useRef<Container | null>(null);
@@ -798,6 +833,7 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
   const focusArrivedRef = useRef(onFocusArrived);
   const captureRef = useRef(onCapture);
   const collectCoinsRef = useRef(onCollectCoins);
+  const promoteRef = useRef(onPromote);
   const selectedRef = useRef(selected);
   const selectedUnitIdRef = useRef(selectedUnitId);
   const selectedCityIdRef = useRef(selectedCityId);
@@ -849,6 +885,7 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
   useEffect(() => { focusArrivedRef.current = onFocusArrived; }, [onFocusArrived]);
   useEffect(() => { captureRef.current = onCapture; }, [onCapture]);
   useEffect(() => { collectCoinsRef.current = onCollectCoins; }, [onCollectCoins]);
+  useEffect(() => { promoteRef.current = onPromote; }, [onPromote]);
   useEffect(() => { selectedRef.current = selected; }, [selected]);
   useEffect(() => { selectedUnitIdRef.current = selectedUnitId; }, [selectedUnitId]);
   useEffect(() => { selectedCityIdRef.current = selectedCityId; }, [selectedCityId]);
@@ -1027,6 +1064,15 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
       });
       if (coinVisit) {
         collectCoinsRef.current(coinVisit.unitId);
+        return;
+      }
+      const promotable = promotableUnits(currentGame).find((unit) => {
+        const frame = promoteIconFrame(grid, currentGame, unit);
+        return Math.abs(unscaledPoint.x - frame.x) <= frame.width * 0.6
+          && unscaledPoint.y >= frame.y - frame.height * 1.1 && unscaledPoint.y <= frame.y + frame.height * 0.1;
+      });
+      if (promotable) {
+        promoteRef.current(promotable.id);
         return;
       }
       const coffee = currentGame.coffeeBreaks.find((entry) => {

@@ -3,8 +3,10 @@ import { availableTechnologyLevels } from "./rules";
 import { SNAPSHOT_TURNS, type GameResult } from "./sim";
 
 const FACTIONS: Faction[] = ["lorgoshki", "robots"];
-const TRACKED_ACTIONS = ["HARVEST", "HIRE", "CAPTURE", "HEAL", "COFFEE", "COLLECT_COINS", "RESEARCH", "BUILD_BRIDGE", "EXPAND_HARVEST_RANGE"] as const;
+const TRACKED_ACTIONS = ["HARVEST", "HIRE", "CAPTURE", "HEAL", "COFFEE", "COLLECT_COINS", "RESEARCH", "PROMOTE", "BUILD_BRIDGE", "EXPAND_HARVEST_RANGE"] as const;
 export const THRESHOLDS = { winrateMin: 45, winrateMax: 55, drawsMax: 5, usageMin: 20 } as const;
+/** Balance checks (winrate, draws, usage) are informational until stage 7; only invariants and rejected commands gate. */
+const INFORMATIONAL = " (informational until stage 7)";
 
 export type SizeSummary = {
   games: number;
@@ -24,6 +26,8 @@ export type BalanceSummary = {
   sizes: Record<string, SizeSummary>;
   /** % of games in which the faction hired this unit at least once. */
   unitUsage: Partial<Record<UnitKind, number>>;
+  /** Per promoted-to grade: % of games with at least one such promotion, and the average count per game. */
+  promotions: Partial<Record<UnitKind, { games: number; perGame: number }>>;
   /** % of games in which the faction researched at least this level, keyed "faction branch.level". */
   techUsage: Record<string, number>;
   /** % of games in which the faction used this action at least once. */
@@ -100,8 +104,16 @@ export function summarize(results: GameResult[], params: Record<string, unknown>
     for (const [kind, value] of Object.entries(result.killsByKind) as Array<[UnitKind, number]>) killsByKind[kind] = (killsByKind[kind] ?? 0) + value;
   }
 
+  const promotions: BalanceSummary["promotions"] = {};
+  for (const faction of FACTIONS) {
+    for (const kind of UNIT_BY_TIER[faction].slice(1)) {
+      const counts = results.map((result) => result.promotions?.[kind] ?? 0);
+      promotions[kind] = { games: percent(counts.filter((count) => count > 0).length, results.length), perGame: average(counts) };
+    }
+  }
+
   const summary: BalanceSummary = {
-    params, games: results.length, sizes, unitUsage, techUsage, actionUsage, damageByKind, killsByKind,
+    params, games: results.length, sizes, unitUsage, promotions, techUsage, actionUsage, damageByKind, killsByKind,
     rejected: results.reduce((sum, result) => sum + result.rejected, 0),
     violations: results.flatMap((result) => result.violations),
     ms: Math.round(results.reduce((sum, result) => sum + result.ms, 0)),
@@ -116,15 +128,15 @@ export function checkThresholds(summary: BalanceSummary): BalanceSummary["thresh
   for (const [size, entry] of Object.entries(summary.sizes)) {
     for (const faction of FACTIONS) {
       const value = entry.winrate[faction];
-      checks.push({ check: `${size}×${size}: ${faction} winrate ${THRESHOLDS.winrateMin}–${THRESHOLDS.winrateMax}%`, value: `${value}%`, pass: value >= THRESHOLDS.winrateMin && value <= THRESHOLDS.winrateMax });
+      checks.push({ check: `${size}×${size}: ${faction} winrate ${THRESHOLDS.winrateMin}–${THRESHOLDS.winrateMax}%${INFORMATIONAL}`, value: `${value}%`, pass: value >= THRESHOLDS.winrateMin && value <= THRESHOLDS.winrateMax });
     }
-    checks.push({ check: `${size}×${size}: draws < ${THRESHOLDS.drawsMax}%`, value: `${entry.drawRate}%`, pass: entry.drawRate < THRESHOLDS.drawsMax });
+    checks.push({ check: `${size}×${size}: draws < ${THRESHOLDS.drawsMax}%${INFORMATIONAL}`, value: `${entry.drawRate}%`, pass: entry.drawRate < THRESHOLDS.drawsMax });
   }
   for (const [kind, value] of Object.entries(summary.unitUsage)) {
-    checks.push({ check: `unit ${kind} hired in ≥ ${THRESHOLDS.usageMin}% of games`, value: `${value}%`, pass: value >= THRESHOLDS.usageMin });
+    checks.push({ check: `unit ${kind} hired in ≥ ${THRESHOLDS.usageMin}% of games${INFORMATIONAL}`, value: `${value}%`, pass: value >= THRESHOLDS.usageMin });
   }
   for (const [tech, value] of Object.entries(summary.techUsage)) {
-    checks.push({ check: `tech ${tech} researched in ≥ ${THRESHOLDS.usageMin}% of games`, value: `${value}%`, pass: value >= THRESHOLDS.usageMin });
+    checks.push({ check: `tech ${tech} researched in ≥ ${THRESHOLDS.usageMin}% of games${INFORMATIONAL}`, value: `${value}%`, pass: value >= THRESHOLDS.usageMin });
   }
   checks.push({ check: "0 invariant violations", value: String(summary.violations.length), pass: summary.violations.length === 0 });
   checks.push({ check: "0 rejected AI commands", value: String(summary.rejected), pass: summary.rejected === 0 });
@@ -167,6 +179,14 @@ export function renderMarkdown(summary: BalanceSummary, previous?: BalanceSummar
   for (const faction of FACTIONS) {
     for (const kind of UNIT_BY_TIER[faction]) {
       push(`| ${kind} (${UNIT_DEFINITIONS[kind].name}) | ${faction} | ${summary.unitUsage[kind] ?? 0}% | ${summary.damageByKind[kind] ?? 0} | ${summary.killsByKind[kind] ?? 0} |`);
+    }
+  }
+
+  push("", "## Promotions", "", "| Promoted to | % of games | Per game |", "|---|---:|---:|");
+  for (const faction of FACTIONS) {
+    for (const kind of UNIT_BY_TIER[faction].slice(1)) {
+      const entry = summary.promotions?.[kind];
+      push(`| ${kind} (${UNIT_DEFINITIONS[kind].name}) | ${entry?.games ?? 0}% | ${entry?.perGame ?? 0} |`);
     }
   }
 

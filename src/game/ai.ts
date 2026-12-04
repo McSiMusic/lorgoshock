@@ -1,6 +1,12 @@
 import { createSession, emptyEvents, type EngineEvents, type EngineOptions, type EngineSession, type PlayCommand } from "./engine";
 import { UNIT_BY_TIER, UNIT_DEFINITIONS, type Faction, type GameState } from "./model";
-import { canAttack, canHarvest, cityCapacity, cityOccupancy, damage, gridDistance, hireCost, isExplored, movementRange, resourceCost, shortestPath } from "./rules";
+import { availableTechnologyLevels, canAttack, canHarvest, canPromote, cityCapacity, cityOccupancy, damage, gridDistance, hireCost, isExplored, isUnitUnlocked, movementRange, resourceCost, shortestPath, xpToPromote } from "./rules";
+import { researchCost } from "./technologies";
+
+/** The branch each faction researches first: it unlocks hiring higher grades. */
+const RESEARCH_BRANCH: Record<Faction, number> = { lorgoshki: 0, robots: 0 };
+/** Tokens the AI keeps after researching. */
+const RESEARCH_RESERVE = 3;
 
 export type AiOptions = {
   /** Acknowledge pending resource progress right after a harvest (headless runs have no star animation). */
@@ -63,7 +69,11 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
   }
   for (const visit of [...game.coffeeBreaks]) {
     const unit = game.units.find((candidate) => candidate.id === visit.unitId && candidate.faction === bot);
-    if (unit && visit.readyTurn <= game.turn) exec({ type: "COFFEE", unitId: unit.id, reward: "tokens" });
+    if (!unit || visit.readyTurn > game.turn) continue;
+    // Experience only when it makes the visitor promotable right away; otherwise tokens.
+    const needed = xpToPromote(unit);
+    const promotes = needed !== null && unit.xp < needed && unit.xp + 1 >= needed;
+    exec({ type: "COFFEE", unitId: unit.id, reward: promotes ? "experience" : "tokens" });
   }
 
   const ownedBases = game.bases.filter((base) => base.owner === bot);
@@ -75,15 +85,21 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
   }
   for (const base of ownedBases) {
     if (base.capture || unitAt(base.x, base.y) || cityOccupancy(game, base) >= cityCapacity(base)) continue;
-    const available = UNIT_BY_TIER[bot].filter((kind) => UNIT_DEFINITIONS[kind].unlockRank <= base.rank
+    const available = UNIT_BY_TIER[bot].filter((kind) => isUnitUnlocked(game, bot, kind)
       && hireCost(game, bot, kind) <= game.tokens[bot]);
     const kind = available[available.length - 1];
     if (kind) exec({ type: "HIRE", baseId: base.id, kind });
   }
+  // Surplus tokens go into the grade technology (Networking / Construction).
+  const branch = RESEARCH_BRANCH[bot];
+  if (game.tech[bot][branch] < availableTechnologyLevels(bot, branch)
+    && game.tokens[bot] >= researchCost(game.tech[bot][branch]) + RESEARCH_RESERVE) exec({ type: "RESEARCH", branch });
 
   const enemyUnits = game.units.filter((unit) => unit.faction !== bot && known(unit));
   const targets = game.bases.filter((base) => base.owner !== bot && known(base));
   for (const unit of game.units.filter((candidate) => candidate.faction === bot)) {
+    // A promotion heals: a healthy unit is promoted right away, a wounded one after its attack.
+    if (canPromote(game, unit) && unit.hp >= UNIT_DEFINITIONS[unit.kind].maxHp) exec({ type: "PROMOTE", unitId: unit.id });
     let bestScore = -Infinity;
     const enemies = enemyUnits
       .filter((enemy) => game.units.includes(enemy) && canAttack(game, unit, enemy))
@@ -144,6 +160,7 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
         .sort((a, b) => damage(unit, b, game) - damage(unit, a, game))[0];
       if (enemy) exec({ type: "ATTACK", unitId: unit.id, x: enemy.x, y: enemy.y });
     }
+    if (game.units.includes(unit) && game.status === "running" && canPromote(game, unit)) exec({ type: "PROMOTE", unitId: unit.id });
   }
   return { commands, rejected };
 }

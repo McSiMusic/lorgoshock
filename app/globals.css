@@ -1226,3 +1226,10 @@ html:has(.rules-page), body:has(.rules-page) {
   .game-brand { display: none; }
   .rules-game-label { display: none; }
 }
+
+/* Stage 2: grades */
+.locked-option small { color: #f0b7a2; white-space: normal; line-height: 1.2; }
+.promote-status { border-color: #9fe3a8; box-shadow: 0 0 22px #7be38a33; }
+.promote-status .context-title { color: #c9f5cf; }
+.promote-status p { margin: 4px 0 6px; color: #d7e9d9; font: 10px/1.45 var(--sans); }
+.promote-action { min-height: 48px; border-color: #9fe3a8; }

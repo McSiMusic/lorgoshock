@@ -1,5 +1,5 @@
 import { UNIT_BY_TIER, UNIT_DEFINITIONS, type Faction, type GameState } from "./model";
-import { cityCapacity, cityOccupancy, progressToNextRank } from "./rules";
+import { cityCapacity, cityOccupancy, progressToNextRank, xpToPromote } from "./rules";
 import { savedGameSchema } from "./save";
 import { stateHash } from "./testing/hash";
 
@@ -32,6 +32,9 @@ export function checkInvariants(state: GameState, options: InvariantOptions = {}
     unitIds.add(unit.id);
     if (!UNIT_BY_TIER[unit.faction].includes(unit.kind)) fail(`${unit.id} has a kind of the other faction`);
     if (!Number.isInteger(unit.hp) || unit.hp < 1 || unit.hp > definition.maxHp) fail(`${unit.id} hp ${unit.hp} outside [1, ${definition.maxHp}]`);
+    const needed = xpToPromote(unit);
+    if (!Number.isInteger(unit.xp) || unit.xp < 0) fail(`${unit.id} xp ${unit.xp} is not a non-negative integer`);
+    else if (needed === null && unit.xp !== 0) fail(`${unit.id} is on its top grade but has ${unit.xp} xp`);
     const key = `${unit.x},${unit.y}`;
     if (positions.has(key)) fail(`two units on tile ${key}`);
     positions.add(key);

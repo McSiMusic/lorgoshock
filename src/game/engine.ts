@@ -1,6 +1,7 @@
 import type { Base, BotAction, CombatEvent, Faction, GameCommand, GameEvent, GameState, IncomeEvent, MovementEvent, ResourceEvent, Tile, Unit, UnitKind } from "./model";
-import { UNIT_BY_TIER, UNIT_DEFINITIONS } from "./model";
-import { makeIdentity } from "./names";
+import { UNIT_BY_TIER, UNIT_DEFINITIONS, UNIT_NAMES_EN } from "./model";
+import { hash, makeIdentity } from "./names";
+import { TECHNOLOGIES, researchCost } from "./technologies";
 import {
   attackRange,
   availableTechnologyLevels,
@@ -16,6 +17,9 @@ import {
   healingAmount,
   hireCost,
   incomeForRank,
+  isUnitUnlocked,
+  nextGrade,
+  xpToPromote,
   logEvent,
   movementRange,
   progressToNextRank,
@@ -196,6 +200,7 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
     if (defender.hp <= 0) {
       removeUnit(defender);
       if (visible) notifyDeath(defender);
+      gainExperience(attacker, visible);
       advanceAfterDefeat(attacker, defender);
       return true;
     }
@@ -210,14 +215,14 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
       if (attacker.hp <= 0) {
         removeUnit(attacker);
         if (visible) notifyDeath(attacker);
+        gainExperience(defender, visible);
       }
     }
     return true;
   }
 
   function advanceAfterDefeat(winner: Unit, defeated: Unit): void {
-    if (winner.kind === "courier" || winner.kind === "drone"
-      || gridDistance(winner, defeated) !== 1 || unitAt(defeated.x, defeated.y)) return;
+    if (gridDistance(winner, defeated) !== 1 || unitAt(defeated.x, defeated.y)) return;
     const oldBase = baseAt(winner.x, winner.y);
     if (oldBase?.capture?.unitId === winner.id) delete oldBase.capture;
     game.coffeeBreaks = game.coffeeBreaks.filter((coffee) => coffee.unitId !== winner.id);
@@ -233,8 +238,7 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
     const visible = (unit: Unit) => unit.faction === game.playerFaction
       || Boolean(game.tiles[unit.y * game.size + unit.x]?.explored);
     if (visible(attacker) && visible(defender)) {
-      const advance = lethal && !counterattack && attacker.kind !== "courier" && attacker.kind !== "drone"
-        && gridDistance(attacker, defender) === 1;
+      const advance = lethal && !counterattack && gridDistance(attacker, defender) === 1;
       combatEvents.push({ id: ++ids.combat, attacker: { ...attacker }, defender: { ...defender }, counterattack, lethal, advance });
     }
   }
@@ -300,19 +304,22 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
   function research(branch: number, faction: Faction): boolean {
     if (branch < 0 || branch > 2) return false;
     const level = game.tech[faction][branch];
-    const cost = (level + 1) * 5;
+    const cost = researchCost(level);
     if (level >= availableTechnologyLevels(faction, branch) || game.tokens[faction] < cost) return false;
     game.tokens[faction] -= cost;
     game.tech[faction][branch] += 1;
-    logEvent(game, `Исследована технология «${TECHNOLOGY_NAMES[faction][branch][level]}».`, `Technology researched: ${branch + 1}.${level + 1}.`);
+    if (faction === game.playerFaction) {
+      notify(`Исследована технология «${TECHNOLOGIES.ru[faction][branch].levels[level].name}».`,
+        `Technology researched: ${TECHNOLOGIES.en[faction][branch].levels[level].name}.`);
+    }
     return true;
   }
 
   function hire(baseId: string, kind: UnitKind, faction: Faction): boolean {
     const base = game.bases.find((candidate) => candidate.id === baseId && candidate.owner === faction);
     const definition = UNIT_DEFINITIONS[kind];
-    if (!definition || !UNIT_BY_TIER[faction].includes(kind)
-      || !base || base.capture || base.rank < definition.unlockRank || game.tokens[faction] < hireCost(game, faction, kind)) return false;
+    if (!definition || !UNIT_BY_TIER[faction].includes(kind) || !isUnitUnlocked(game, faction, kind)
+      || !base || base.capture || game.tokens[faction] < hireCost(game, faction, kind)) return false;
     if (unitAt(base.x, base.y) || cityOccupancy(game, base) >= cityCapacity(base)) return false;
     game.tokens[faction] -= hireCost(game, faction, kind);
     let count = 1;
@@ -328,6 +335,7 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
       kind,
       homeBaseId: base.id,
       hp: definition.maxHp,
+      xp: 0,
       moved: true,
       attacked: true,
     });
@@ -345,13 +353,14 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
     return true;
   }
 
-  function chooseCoffee(unitId: string, reward: "tokens" | "vision" | "movement", faction: Faction): boolean {
-    if (reward !== "tokens" && reward !== "vision" && reward !== "movement") return false;
+  function chooseCoffee(unitId: string, reward: "tokens" | "vision" | "movement" | "experience", faction: Faction): boolean {
+    if (reward !== "tokens" && reward !== "vision" && reward !== "movement" && reward !== "experience") return false;
     const coffee = game.coffeeBreaks.find((entry) => entry.unitId === unitId && entry.readyTurn <= game.turn);
     const visitor = game.units.find((unit) => unit.id === unitId && unit.faction === faction
       && unit.x === coffee?.x && unit.y === coffee.y);
     if (!coffee || !visitor || visitor.moved || visitor.attacked) return false;
     if (reward === "movement" && visitor.coffeeMovementBoost) return false;
+    if (reward === "experience" && xpToPromote(visitor) === null) return false;
     if (reward === "tokens") {
       game.tokens[faction] += 8;
       if (faction === game.playerFaction) incomeEvents.push({ id: ++ids.income, x: coffee.x, y: coffee.y, amount: 8 });
@@ -360,6 +369,10 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
       if (faction === game.playerFaction) refreshVisibility(coffee);
       else revealForBot(game, { ...coffee, radius: 4 });
       logEvent(game, faction === "robots" ? "Подключение к Wi-Fi открыло карту вокруг кофейни." : "С балкончика открылась карта вокруг кофейни.", faction === "robots" ? "Wi-Fi revealed the area around the coffee shop." : "The balcony revealed the area around the coffee shop.");
+    } else if (reward === "experience") {
+      logEvent(game, faction === "robots" ? `${visitor.name.ru} подслушивает в очереди за латте чужое код-ревью: +1 опыт.` : `${visitor.name.ru} слушает за кофе доклад про «10× инженера»: +1 опыт.`,
+        faction === "robots" ? `${visitor.name.en} overheard a code review in the latte queue: +1 XP.` : `${visitor.name.en} heard a "10× engineer" talk over coffee: +1 XP.`);
+      gainExperience(visitor, false);
     } else {
       visitor.coffeeMovementBoost = true;
       logEvent(game, faction === "robots" ? "Термолатте разогнал процессор: движение ×2 навсегда." : "Двойной эспрессо: движение ×2 навсегда.", faction === "robots" ? "Thermal latte overclocked the CPU: movement ×2 permanently." : "Double espresso: movement ×2 permanently.");
@@ -418,7 +431,38 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
     unit.moved = true;
     unit.attacked = true;
     base.captureResult = { faction: unit.faction, turn: game.turn };
+    gainExperience(unit, unit.faction === game.playerFaction || Boolean(game.tiles[base.y * game.size + base.x]?.explored));
     refreshVisibility();
+    return true;
+  }
+
+  /** +1 experience (kills, takeovers, coffee). Units on their last grade do not collect experience. */
+  function gainExperience(unit: Unit, visible: boolean): void {
+    const needed = xpToPromote(unit);
+    if (needed === null) return;
+    const ready = unit.xp >= needed;
+    unit.xp += 1;
+    if (!ready && unit.xp >= needed && visible && unit.faction === game.playerFaction) {
+      notify(unit.faction === "robots" ? `${unit.name.ru}: доступно обновление прошивки.` : `${unit.name.ru} гото${unit.gender === "female" ? "ва" : "в"} к повышению. Осталось убедить HR.`,
+        unit.faction === "robots" ? `${unit.name.en}: a firmware update is available.` : `${unit.name.en} is ready for a promotion. Now convince HR.`);
+    }
+  }
+
+  /** Promotes to the next grade: full HP of the new grade, excess XP carries over, no action is spent. */
+  function promote(unit: Unit): boolean {
+    const needed = xpToPromote(unit);
+    const next = nextGrade(unit);
+    if (needed === null || !next || unit.xp < needed) return false;
+    const from = unit.kind;
+    unit.kind = next;
+    unit.hp = UNIT_DEFINITIONS[next].maxHp;
+    unit.xp = xpToPromote(unit) === null ? 0 : unit.xp - needed;
+    if (unit.faction === game.playerFaction || game.tiles[unit.y * game.size + unit.x]?.explored) {
+      const jokes = PROMOTION_JOKES[unit.faction];
+      const joke = jokes[hash(`${game.seed}:${unit.id}:${game.turn}:promote`) % jokes.length];
+      notify(`${unit.name.ru}: ${UNIT_DEFINITIONS[from].name} → ${UNIT_DEFINITIONS[next].name}. ${joke.ru}`,
+        `${unit.name.en}: ${UNIT_NAMES_EN[from]} → ${UNIT_NAMES_EN[next]}. ${joke.en}`);
+    }
     return true;
   }
 
@@ -542,6 +586,15 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
           throw new GameCommandError("Награда кофейни больше недоступна.", "The coffee shop reward is no longer available.");
         }
         break;
+      case "PROMOTE": {
+        const unit = actorUnit(command.unitId);
+        if (!unit || !promote(unit)) {
+          throw new GameCommandError(
+            unit && xpToPromote(unit) === null ? "Это уже последний грейд: дальше только в менеджеры." : "Для повышения не хватает опыта.",
+            unit && xpToPromote(unit) === null ? "This is already the top grade: the only way up is management." : "Not enough experience for a promotion.");
+        }
+        break;
+      }
       case "COLLECT_COINS":
         if (!collectCoins(command.unitId, actor)) {
           throw new GameCommandError("Коины недоступны: дождитесь следующего хода и сохраните юнита на клетке.",
@@ -564,7 +617,7 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
         const unit = actorUnit(command.unitId);
         return unit ? { position: { x: unit.x, y: unit.y }, destination: { x: command.x, y: command.y } } : null;
       }
-      case "ATTACK": case "HEAL": case "CAPTURE": case "COFFEE": case "COLLECT_COINS": {
+      case "ATTACK": case "HEAL": case "CAPTURE": case "COFFEE": case "COLLECT_COINS": case "PROMOTE": {
         const unit = actorUnit(command.unitId);
         return unit ? { position: { x: unit.x, y: unit.y } } : null;
       }
@@ -609,15 +662,17 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
   return { state: game, events, exec };
 }
 
-const TECHNOLOGY_NAMES: Record<Faction, string[][]> = {
+const PROMOTION_JOKES: Record<Faction, { ru: string; en: string }[]> = {
   lorgoshki: [
-    ["Уверенное кивание на созвонах", "Мастерство буллшит-бинго", "Продажа себя за x3 от рынка"],
-    ["Чтение документации", "Удалённый дебаг", "Архитектурный надзор"],
-    ["Гусиная терапия", "Своё стадо", "Гусиный дзен"],
+    { ru: "Зарплата та же, ожидания ×2.", en: "Same salary, twice the expectations." },
+    { ru: "Теперь можно говорить «это не мой скоуп».", en: "Now allowed to say \"that's out of my scope\"." },
+    { ru: "В LinkedIn уже 200 поздравлений от незнакомцев.", en: "200 congratulations on LinkedIn from total strangers." },
+    { ru: "Вместо прибавки — титул и пицца в пятницу.", en: "Instead of a raise: a new title and Friday pizza." },
   ],
   robots: [
-    ["Влагозащита IP68", "Жидкостное охлаждение", "Титановый экзоскелет"],
-    ["StarLinkedIn", "Перерезание оптики", "Слепая зона"],
-    ["Фейковая лента", "Дипфейк", "Мем-алгоритмы"],
+    { ru: "Changelog: исправлены мелкие ошибки.", en: "Changelog: minor bug fixes." },
+    { ru: "Перезагрузка прошла успешно. Почти.", en: "Reboot successful. Mostly." },
+    { ru: "Новая версия, старые баги — теперь с анимацией.", en: "New version, same bugs — now animated." },
+    { ru: "Лицензионное соглашение принято без чтения.", en: "License agreement accepted without reading." },
   ],
 };

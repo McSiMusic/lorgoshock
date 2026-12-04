@@ -1,3 +1,6 @@
+import { GRADE_LINE } from "../game/model";
+import { unitPortraitPath } from "../game/unitArt";
+
 type Language = "en" | "ru";
 
 const SPEC_URL = "https://github.com/McSiMusic/lorgoshock/blob/main/docs/design/update-2-spec.md";
@@ -8,7 +11,7 @@ const CONTENT = {
     title: "Win the talent war.",
     intro: "Build a thriving company, explore the map, and outplay the rival corporation. Every turn is a chance to grow, recruit, or make a bold move.",
     mapSizes: "MAP SIZES · 8×8 · 16×16 · 24×24",
-    roadmap: "Next update: cables, viruses, grades and a “Sell yourself” mini-game. Not in the game yet — the roadmap is still in a sync meeting.",
+    roadmap: "Coming next: cables, viruses, couriers and a “Sell yourself” mini-game. Not in the game yet — the roadmap is still in a sync meeting.",
     roadmapLink: "Spec (in Russian)",
     goal: "Your objective",
     goalText: "Take over every rival company. If the opponent loses its last company, the game is yours. Neutral startups are useful stepping stones, but not required for victory.",
@@ -35,16 +38,16 @@ const CONTENT = {
     ],
     robotWater: "Robots dry only the water tile they actually harvest; unharvested water stays water.",
     units: "Build your team",
-    unitText: "Companies train units up to their capacity (company level + 1). Higher-tier employees unlock as the company grows. New hires can act from your next turn.",
-    unitNames: ["Junior", "Courier", "Senior", "Worker robot", "Drone"],
+    unitText: "Companies train units up to their capacity (company level + 1). Higher grades are unlocked by research: Networking 2 and 3 open Mid-level and Senior hiring, Construction 2 and 3 — Worker bot v2 and v3. New hires can act from your next turn. Units earn 1 XP for defeating an enemy (counterattacks count), taking over a company or a coffee break. With 2 XP a unit can be promoted to the second grade, with 3 more — to the third. A promotion restores full health of the new grade and does not spend the unit's action.",
+    unitNames: ["Junior", "Mid-level", "Senior", "Worker bot v1", "Worker bot v2", "Worker bot v3"],
     battle: "Plan each move",
-    battleText: "Units can move and attack once per turn. Attacking first ends that unit’s movement; moving first still allows one attack. Healing, collecting coins, choosing a coffee bonus, and taking over a company use the unit’s action.",
+    battleText: "Units can move and attack once per turn. Attacking first ends that unit’s movement; moving first still allows one attack. Healing, collecting coins, choosing a coffee bonus, and taking over a company use the unit’s action. Damage depends on the attacker's attack and the defender's defense, both scaled by remaining health; forests, mountains and your own company reduce damage by 25%. A surviving defender in range strikes back.",
     fogText: "Units reveal nearby tiles; mountains extend a unit’s sight. Explored areas remain known, but only nearby areas stay visible. The rival AI plays by the same fog: it only knows what it has explored.",
     tech: "Research and adapt",
-    techText: "Research costs 5, 10, then 15 tokens per branch level. The Lorgoshki specialize in networking, hard skills, and goose farming; Robots develop engineering, StarLinkedIn, and social algorithms.",
+    techText: "Research costs 5, 10, then 15 tokens per branch level. Lorgoshki Networking: neutral companies are taken over at level 2, then Mid-level and Senior hiring. Robot Construction: +1 defense (IP68), then Worker bot v2 and v3. Other branches are visible in the tree but not available yet.",
     extras: "Small stops, big advantages",
     coffee: "Coffee shops",
-    coffeeText: "Wait until the next turn, then choose a bonus: +8 tokens, reveal a radius of 4 around the shop, or permanent double movement for that unit.",
+    coffeeText: "Wait until the next turn, then choose a bonus: +8 tokens, reveal a radius of 4 around the shop, permanent double movement for that unit, or +1 XP (not on the top grade).",
     treasury: "Blet-coins",
     treasuryText: "Hold the tile until next turn, then collect +7 tokens. The unit spends its action.",
     bridge: "Bridges",
@@ -57,7 +60,7 @@ const CONTENT = {
     title: "Выиграй битву за таланты.",
     intro: "Развивай успешные компании, исследуй карту и переиграй корпорацию-соперника. Каждый ход — шанс вырасти, нанять команду или рискнуть.",
     mapSizes: "РАЗМЕРЫ КАРТЫ · 8×8 · 16×16 · 24×24",
-    roadmap: "В следующем обновлении: кабели, вирусы, грейды и мини-игра «Продай себя». В игре этого пока нет — роадмап ещё на созвоне.",
+    roadmap: "Дальше в планах: кабели, вирусы, курьеры и мини-игра «Продай себя». В игре этого пока нет — роадмап ещё на созвоне.",
     roadmapLink: "Спецификация",
     goal: "Твоя цель",
     goalText: "Захвати все компании соперника. Если у врага не осталось компаний — ты победил. Свободные стартапы помогают расти, но для победы захватывать их необязательно.",
@@ -84,16 +87,16 @@ const CONTENT = {
     ],
     robotWater: "Роботы осушают только тот водный тайл, который они действительно собрали. Остальная вода остаётся водой.",
     units: "Собери команду",
-    unitText: "Компания нанимает юнитов в пределах вместимости (уровень компании + 1). Более опытные сотрудники открываются с ростом компании. Новички смогут действовать со следующего хода.",
-    unitNames: ["Джуниор", "Курьер", "Старший", "Рабочий робот", "Дрон"],
+    unitText: "Компания нанимает юнитов в пределах вместимости (уровень компании + 1). Старшие грейды открывают исследования: Нетворкинг 2 и 3 — найм Мидла и Сеньора, Конструкция 2 и 3 — рабочих роботов v2 и v3. Новички смогут действовать со следующего хода. Юнит получает 1 опыт за победу над врагом (ответный удар тоже считается), захват компании или кофе-брейк. С 2 опытом юнита можно повысить до второго грейда, ещё с 3 — до третьего. Повышение восстанавливает всё здоровье нового грейда и не тратит действие.",
+    unitNames: ["Джуниор", "Мидл", "Сеньор", "Робот v1", "Робот v2", "Робот v3"],
     battle: "Планируй каждый ход",
-    battleText: "Юнит может переместиться и атаковать по одному разу за ход. Атака до движения лишает его перемещения; после движения он всё ещё может атаковать. Лечение, сбор монет, кофе-бонус и захват компании расходуют действие.",
+    battleText: "Юнит может переместиться и атаковать по одному разу за ход. Атака до движения лишает его перемещения; после движения он всё ещё может атаковать. Лечение, сбор монет, кофе-бонус и захват компании расходуют действие. Урон зависит от атаки нападающего и защиты цели, обе пропорциональны оставшемуся здоровью; лес, горы и своя компания снижают урон на 25%. Выживший защитник в радиусе бьёт в ответ.",
     fogText: "Юниты открывают местность рядом с собой; с горы обзор увеличивается. Исследованные области остаются известными, но видны только клетки рядом с твоими силами. ИИ соперника играет в том же тумане: он знает только то, что сам разведал.",
     tech: "Исследуй и адаптируйся",
-    techText: "Исследования стоят 5, 10 и 15 токенов за уровни ветки. Лоргошки развивают нетворкинг, хард-скиллы и гусеводство; Роботы — конструкцию, StarLinkedIn и алгоритмы соцсетей.",
+    techText: "Исследования стоят 5, 10 и 15 токенов за уровни ветки. Нетворкинг Лоргошек: нейтральные компании достаются на 2-м уровне, затем найм Мидла и Сеньора. Конструкция Роботов: +1 к защите (IP68), затем роботы v2 и v3. Остальные ветки видны в дереве, но пока недоступны.",
     extras: "Остановки с бонусом",
     coffee: "Кофейни",
-    coffeeText: "Дождись следующего хода и выбери бонус: +8 токенов, обзор радиусом 4 вокруг кофейни или постоянное удвоение скорости юнита.",
+    coffeeText: "Дождись следующего хода и выбери бонус: +8 токенов, обзор радиусом 4 вокруг кофейни, постоянное удвоение скорости юнита или +1 опыт (кроме последнего грейда).",
     treasury: "Blet-коины",
     treasuryText: "Останься на клетке до следующего хода и забери +7 токенов. Юнит потратит действие.",
     bridge: "Мосты",
@@ -116,9 +119,9 @@ export default function RulesContent({ language, assetPrefix = "./", onClose }: 
           <p className="rules-roadmap">{content.roadmap} <a href={SPEC_URL} target="_blank" rel="noopener noreferrer">{content.roadmapLink} ↗</a></p>
         </div>
         <div className="rules-hero-art" aria-hidden="true">
-          <img src={`${assetPrefix}game-art/units/mobile-hipster-woman.png`} alt="" />
+          <img src={`${assetPrefix}game-art/units/mobile-lorgo-junior-woman.png`} alt="" />
           <span>VS</span>
-          <img src={`${assetPrefix}game-art/units/mobile-robot-worker.png`} alt="" />
+          <img src={`${assetPrefix}game-art/units/mobile-robot-worker-v1.png`} alt="" />
         </div>
       </header>
 
@@ -156,12 +159,8 @@ export default function RulesContent({ language, assetPrefix = "./", onClose }: 
         <div className="rules-feature-card">
           <div className="rules-section-heading"><span>05</span><div><h2>{content.units}</h2><p>{content.unitText}</p></div></div>
           <div className="rules-unit-strip">{[
-            ["mobile-hipster-woman.png", content.unitNames[0]],
-            ["mobile-courier-woman.png", content.unitNames[1]],
-            ["mobile-senior-hipster.png", content.unitNames[2]],
-            ["mobile-robot-worker.png", content.unitNames[3]],
-            ["mobile-robot-drone.png", content.unitNames[4]],
-          ].map(([image, name]) => <div key={image}><img src={`${assetPrefix}game-art/units/${image}`} alt="" /><span>{name}</span></div>)}</div>
+            ...GRADE_LINE.lorgoshki, ...GRADE_LINE.robots,
+          ].map((kind, index) => <div key={kind}><img src={`${assetPrefix}${unitPortraitPath({ kind, gender: "female" })}`} alt="" /><span>{content.unitNames[index]}</span></div>)}</div>
         </div>
         <div className="rules-feature-card rules-battle-card">
           <div className="rules-section-heading"><span>06</span><div><h2>{content.battle}</h2><p>{content.battleText}</p></div></div>
