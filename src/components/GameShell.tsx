@@ -2,16 +2,35 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Provider, useDispatch, useSelector } from "react-redux";
-import { DEFAULT_MAP_SIZE, GRADE_LINE, MAP_SIZES, UNIT_BY_TIER, UNIT_DEFINITIONS, UNIT_NAMES_EN, type BotAction, type CombatEvent, type Faction, type GameCommand, type GameEvent, type GameState, type IncomeEvent, type MovementEvent, type ResourceEvent, type UnitKind } from "../game/model";
+import { DEFAULT_MAP_SIZE, DELIVERY_ITEMS, DELIVERY_ORDER, GRADE_LINE, MAP_SIZES, UNIT_BY_TIER, UNIT_DEFINITIONS, UNIT_NAMES_EN, type BotAction, type CombatEvent, type CourierEvent, type DeliveryItem, type Faction, type GameCommand, type GameEvent, type GameState, type IncomeEvent, type MovementEvent, type ResourceEvent, type UnitKind } from "../game/model";
 import { COMBAT_DURATION, RESOURCE_DURATION, TRANSFORMATION_DURATION } from "../game/animation";
 import { LEGACY_SAVE_KEYS, SAVE_KEY, savedGameSchema } from "../game/save";
 import { TECHNOLOGIES } from "../game/technologies";
-import { attackRange, bridgeAxis, cableCut, cablesAt, canAttack, canHarvest, canInfect, canMoveTo, canPromote, canReboot, canSecurityCheck, cityCapacity, cityIncome, cityOccupancy, effectiveAttack, hasUnitAction, healingAmount, hireCost, incomeCut, isExplored, isUnitUnlocked, isUnitVisibleTo, nearestVirusDistance, nextGrade, securityLevel, virusWarning, xpToPromote, progressToNextRank, resourceCity as findResourceCity, resourceCost, resourceProgress } from "../game/rules";
+import { attackRange, bridgeAxis, cableCut, cablesAt, canAttack, canThrowAt, orderBlocker, roversNear, sabotagedCityAt, throwTargets, isDeliveryUnlocked, canHarvest, canInfect, canMoveTo, canPromote, canReboot, canSecurityCheck, cityCapacity, cityIncome, cityOccupancy, effectiveAttack, hasUnitAction, healingAmount, hireCost, incomeCut, isExplored, isUnitUnlocked, isUnitVisibleTo, nearestVirusDistance, nextGrade, securityLevel, virusWarning, xpToPromote, progressToNextRank, resourceCity as findResourceCity, resourceCost, resourceProgress } from "../game/rules";
 import { unitPortraitPath } from "../game/unitArt";
 import { makeStore, resetState, setError, syncState, type AppDispatch, type RootState } from "../state/store";
 import MapView from "./MapView";
 import TechnologyTree from "./TechnologyTree";
 import RulesContent from "./RulesContent";
+
+/** Courier item texts (nested maps do not fit TEXT's flat string record). */
+const COURIER_TEXT = {
+  en: {
+    itemNames: { icedCoffee: "Iced latte", usb: "USB stick", capacityCut: "Optimization memo", medkit: "Med kit" },
+    itemEffects: { icedCoffee: "throw: −2 HP, range 3", usb: "company income −50% · 3 turns", capacityCut: "capacity −1 · 3 turns", medkit: "+half HP on arrival" },
+    throwLabels: { icedCoffee: "THROW COFFEE", usb: "SLIP THE USB STICK", capacityCut: "SLIP THE MEMO" },
+  },
+  ru: {
+    itemNames: { icedCoffee: "Айс-латте", usb: "Флешка", capacityCut: "Приказ об оптимизации", medkit: "Аптечка" },
+    itemEffects: { icedCoffee: "бросок: −2 HP, дальность 3", usb: "доход компании −50% · 3 хода", capacityCut: "вместимость −1 · 3 хода", medkit: "+половина HP при доставке" },
+    throwLabels: { icedCoffee: "МЕТНУТЬ КОФЕ", usb: "ПОДКИНУТЬ ФЛЕШКУ", capacityCut: "ПОДКИНУТЬ ПРИКАЗ" },
+  },
+} as const;
+
+/** Item icons for the courier panel (the same PNGs as on the map). */
+const COURIER_ITEM_ART: Record<DeliveryItem, string> = {
+  icedCoffee: "iced-latte.png", usb: "icon-usb.png", capacityCut: "icon-capacity-cut.png", medkit: "icon-medkit.png",
+};
 
 type Language = "en" | "ru";
 type Panel = "tech" | "log" | "rules" | null;
@@ -84,6 +103,16 @@ const TEXT: Record<Language, Record<string, string>> = {
     cablesText: "Cables link your companies along the shortest land route. A robot virus can infect a cable: both linked companies lose income. Any of your units can clear it with \"Reboot\" from any tile of the cable. The security team helps find the invisible virus. Your cable is very important to us.",
     cablesRobotText: "Cables link companies of one side. With StarLinkedIn 1 you can hire a virus: outside your companies the enemy can't see it. Wait a turn on an enemy cable, then infect it: both linked companies lose 50% income. If an enemy bumps into the virus, it stays visible until it moves.",
     gotIt: "GOT IT",
+    order: "ORDER DELIVERY", orderTitle: "Courier · arrives next turn, the order costs no action",
+    orderPending: "Courier on the way", orderHolding: "Hands full", orderTokens: "Not enough tokens",
+    roverWarning: "A rover is within 2 tiles: the delivery will fail and the tokens burn. Red tiles are known rover zones.",
+    inTransit: "Courier on the way: {item}. Arrives next turn.", holding: "In hand: {item}",
+    throwHint: "Tap a highlighted target within 3 tiles.", noThrowTarget: "No target within 3 tiles", throwSpent: "Already attacked this turn",
+    usbEffect: "income −50%: USB stick ({n} turns left)", capacityEffect: "capacity −1 ({n} turns left)",
+    effectRebootHint: "Put a unit on the company tile and press Reboot.", rebootCity: "REBOOT COMPANY", rebootCityHint: "Have you tried turning it off and on again? Removes the USB stick and the capacity cut; spends the unit's action.",
+    deliveryTitle: "Courier delivery",
+    deliveryText: "Couriers aren't hired — they're ordered. Pick a unit and tap Order delivery: the courier arrives next turn. A robot rover within 2 tiles of the recipient takes the order and the tokens burn — red tiles show known rover zones. Tip not included.",
+    deliveryRobotText: "Lorgoshki order couriers: iced coffee to throw, USB sticks and capacity cuts for your companies. Your rover ruins any delivery within 2 tiles of it. A unit on a sabotaged company tile can press Reboot.",
   },
   ru: {
     strategy: "ЯРКАЯ СТРАТЕГИЯ 4X",
@@ -148,6 +177,16 @@ const TEXT: Record<Language, Record<string, string>> = {
     cablesText: "Кабели соединяют ваши компании кратчайшим путём по суше. Вирус Роботов может заразить кабель — обе связанные компании теряют доход. Любой ваш юнит снимет заражение кнопкой «Перезагрузить» с любой клетки кабеля. Найти невидимый вирус помогает Служба безопасности. Ваш кабель очень важен для нас.",
     cablesRobotText: "Кабели соединяют компании одной стороны. С технологией StarLinkedIn 1 можно нанять вирус: вне своих компаний противник его не видит. Простой ход на вражеском кабеле — и вирус заражает его: обе связанные компании теряют 50% дохода. Если враг наткнётся на вирус, тот виден, пока не сдвинется.",
     gotIt: "ПОНЯТНО",
+    order: "ЗАКАЗАТЬ ДОСТАВКУ", orderTitle: "Курьер · приедет на следующем ходу, заказ не тратит действие",
+    orderPending: "Курьер уже в пути", orderHolding: "Руки заняты", orderTokens: "Не хватает токенов",
+    roverWarning: "Ровер в радиусе 2: доставка сорвётся, токены сгорят. Красные клетки — известные зоны роверов.",
+    inTransit: "Курьер в пути: {item}. Приедет на следующем ходу.", holding: "В руках: {item}",
+    throwHint: "Нажми подсвеченную цель в радиусе 3.", noThrowTarget: "Нет цели в радиусе 3", throwSpent: "Уже атаковал в этот ход",
+    usbEffect: "доход −50%: флешка (ещё {n} х.)", capacityEffect: "вместимость −1 (ещё {n} х.)",
+    effectRebootHint: "Поставь юнита на клетку компании и нажми «Перезагрузить».", rebootCity: "ПЕРЕЗАГРУЗИТЬ КОМПАНИЮ", rebootCityHint: "А вы пробовали выключить и включить? Снимает флешку и «оптимизацию»; тратит действие юнита.",
+    deliveryTitle: "Доставка курьером",
+    deliveryText: "Курьеров не нанимают — их заказывают. Выбери юнита и нажми «Заказать доставку»: курьер приедет на следующем ходу. Если в радиусе 2 от получателя есть ровер Роботов, он заберёт заказ, а токены сгорят — красные клетки показывают известные зоны роверов. Чаевые не включены.",
+    deliveryRobotText: "Лоргошки заказывают курьеров: айс-кофе для броска, флешки и «оптимизацию» для ваших компаний. Ваш ровер срывает любую доставку в радиусе 2. Юнит на клетке пострадавшей компании может нажать «Перезагрузить».",
   },
 };
 
@@ -197,6 +236,9 @@ function GameApp() {
     });
   }, []);
   const [movementEvents, setMovementEvents] = useState<MovementEvent[]>([]);
+  const [courierEvents, setCourierEvents] = useState<CourierEvent[]>([]);
+  const [orderOpen, setOrderOpen] = useState(false);
+  const [throwMode, setThrowMode] = useState(false);
   const [focusTarget, setFocusTarget] = useState<{ id: number; x: number; y: number } | null>(null);
   const [replaying, setReplaying] = useState(false);
   const replayingRef = useRef(false);
@@ -224,11 +266,12 @@ function GameApp() {
     setNotices((previous) => previous.filter((notice) => notice.id !== id));
   }, []);
   const [welcome, setWelcome] = useState(false);
-  const [intro, setIntro] = useState<"grades" | "cables" | null>(null);
+  const [intro, setIntro] = useState<"grades" | "cables" | "delivery" | null>(null);
   const startingRef = useRef(false);
   const languageRef = useRef(language);
   languageRef.current = language;
   const text = TEXT[language];
+  const courierText = COURIER_TEXT[language];
   const unitName = (kind: UnitKind) => UNIT_NAMES[language][kind] ?? UNIT_DEFINITIONS[kind].name;
   const getError = (message?: string, messageEn?: string) => languageRef.current === "en"
     ? messageEn ?? TEXT.en.aiFallback
@@ -321,7 +364,7 @@ function GameApp() {
     setSavedGame(restored);
     const worker = new Worker(new URL("../game/worker.ts", import.meta.url), { type: "module" });
     workerRef.current = worker;
-    worker.onmessage = (event: MessageEvent<{ type: string; state?: GameState; message?: string; messageEn?: string; combatEvents?: CombatEvent[]; resourceEvents?: ResourceEvent[]; incomeEvents?: IncomeEvent[]; movementEvents?: MovementEvent[]; events?: GameEvent[]; botActions?: BotAction[] }>) => {
+    worker.onmessage = (event: MessageEvent<{ type: string; state?: GameState; message?: string; messageEn?: string; combatEvents?: CombatEvent[]; resourceEvents?: ResourceEvent[]; incomeEvents?: IncomeEvent[]; movementEvents?: MovementEvent[]; courierEvents?: CourierEvent[]; events?: GameEvent[]; botActions?: BotAction[] }>) => {
       if (event.data.type === "STATE" && event.data.state) {
         const state = event.data.state;
         if (state.status !== "running") setResultPending(true);
@@ -367,7 +410,11 @@ function GameApp() {
           });
           setIncomeEvents((previous) => [...previous, ...income]);
         }
+        // Couriers come at the start of a turn: show them once the bot's replay (if any) is over.
+        const couriers = event.data.courierEvents ?? [];
+        const showCouriers = () => { if (couriers.length) setCourierEvents((previous) => [...previous, ...couriers].slice(-20)); };
         if (!steps.length) {
+          showCouriers();
           replayingRef.current = false;
           setReplaying(false);
           dispatch(syncState(state));
@@ -383,6 +430,7 @@ function GameApp() {
               setFocusTarget(null);
               if (state.status !== "running") setResultPending(true);
               dispatch(syncState(state));
+              showCouriers();
               for (const id of arrivedResourcesRef.current.splice(0)) {
                 workerRef.current?.postMessage({ type: "RESOURCE_ARRIVED", id } satisfies GameCommand);
               }
@@ -522,11 +570,15 @@ function GameApp() {
   const firstExperience = Boolean(game?.units.some((unit) => unit.faction === game.playerFaction && unit.xp > 0));
   const firstCable = Boolean(game?.cables.some((cable) => cable.faction === game.playerFaction
     || cable.cells.some((cell) => isExplored(game, game.playerFaction, cell))));
-  const pendingIntro = firstExperience ? "grades" : firstCable ? "cables" : null;
+  // Deliveries: Lorgoshki on their first order panel; Robots on their first rover or sabotaged company.
+  const firstDelivery = Boolean(game && (game.playerFaction === "lorgoshki" ? orderOpen
+    : game.units.some((unit) => unit.faction === game.playerFaction && unit.kind === "rover")
+      || game.bases.some((base) => base.owner === game.playerFaction && (base.usb || base.capacityCut))));
+  const pendingIntro = firstExperience ? "grades" : firstCable ? "cables" : firstDelivery ? "delivery" : null;
   useEffect(() => {
     if (!pendingIntro || welcome || intro) return;
-    for (const key of ["grades", "cables"] as const) {
-      if ((key === "grades" && !firstExperience) || (key === "cables" && !firstCable)) continue;
+    for (const key of ["grades", "cables", "delivery"] as const) {
+      if ((key === "grades" && !firstExperience) || (key === "cables" && !firstCable) || (key === "delivery" && !firstDelivery)) continue;
       try {
         const seen: unknown = JSON.parse(window.localStorage.getItem(INTROS_KEY) ?? "[]");
         const list = Array.isArray(seen) ? seen.filter((entry): entry is string => typeof entry === "string") : [];
@@ -538,7 +590,18 @@ function GameApp() {
       setIntro(key);
       return;
     }
-  }, [pendingIntro, firstExperience, firstCable, welcome, intro]);
+  }, [pendingIntro, firstExperience, firstCable, firstDelivery, welcome, intro]);
+  // A new selection closes the order card and leaves throw targeting.
+  useEffect(() => { setOrderOpen(false); setThrowMode(false); }, [selectedId]);
+  const courierUnit = game && selectedUnit && game.playerFaction === "lorgoshki" && selectedUnit.faction === game.playerFaction && selectedUnit.kind !== "virus" ? selectedUnit : undefined;
+  const courierTargets = useMemo(() => (game && courierUnit && throwMode ? throwTargets(game, courierUnit) : []), [game, courierUnit, throwMode]);
+  const mapOverlay = useMemo(() => ({ roverZones: orderOpen, throwTargets: courierTargets }), [orderOpen, courierTargets]);
+  const orderLock = (item: DeliveryItem): string | null => {
+    if (!game || !courierUnit) return null;
+    if (!isDeliveryUnlocked(game, item)) return `${text.requires}: ${TECHNOLOGIES[language].lorgoshki[1].name} ${DELIVERY_ITEMS[item].unlockTech?.level}`;
+    const blocker = orderBlocker(game, courierUnit, item);
+    return blocker === "pending" ? text.orderPending : blocker === "holding" ? text.orderHolding : blocker === "tokens" ? text.orderTokens : null;
+  };
   const xpLabel = (unit: { faction: Faction; kind: UnitKind; xp: number }) => {
     // Units outside a grade line (the virus) have no experience at all.
     if (!GRADE_LINE[unit.faction].includes(unit.kind)) return text.noGrades;
@@ -587,6 +650,11 @@ function GameApp() {
     const attacker = units.find((unit) => unit.id === selectedId);
     setSelectedCoffeeId(null);
     setSelectedResource(null);
+    if (throwMode && attacker && canThrowAt(game, attacker, { x, y })) {
+      setThrowMode(false);
+      send({ type: "THROW", unitId: attacker.id, x, y });
+      return;
+    }
     if (enemy && attacker && canAttack(game, attacker, enemy)) {
       setPanel(null);
       setSelectedCityId(null);
@@ -747,7 +815,7 @@ function GameApp() {
             <span>DEBUG · {text.revealMap}</span>
             <input type="checkbox" role="switch" checked={revealMap} onChange={(event) => setRevealMap(event.target.checked)} aria-label={text.revealMapHint} />
           </label>
-          <MapView game={game} selected={selectedUnit ? { x: selectedUnit.x, y: selectedUnit.y } : selectedPosition} selectedUnitId={selectedId} selectedCityId={resourceCity?.id ?? (!selectedUnit && inspectedBase?.owner === game.botFaction ? inspectedBase.id : null)} language={language} revealMap={revealMap} combatEvents={combatEvents} resourceEvents={resourceEvents} incomeEvents={incomeEvents} movementEvents={movementEvents} focusTarget={focusTarget} onFocusArrived={focusArrived} onIncomeArrived={incomeArrived} onResourceArrived={resourceArrived} onAnimationsFinished={animationsFinished} onTileClick={selectTile} onSelectCoffee={(unitId) => { setSelectedCoffeeId(unitId); setSelectedId(null); setSelectedPosition(null); setSelectedCityId(null); setSelectedResource(null); setPanel(null); }} onCapture={(baseId, unitId) => send({ type: "CAPTURE", baseId, unitId })} onCollectCoins={(unitId) => send({ type: "COLLECT_COINS", unitId })} onPromote={(unitId) => send({ type: "PROMOTE", unitId })} onUnitAction={(unitId, action) => send({ type: action, unitId })} />
+          <MapView game={game} selected={selectedUnit ? { x: selectedUnit.x, y: selectedUnit.y } : selectedPosition} selectedUnitId={selectedId} selectedCityId={resourceCity?.id ?? (!selectedUnit && inspectedBase?.owner === game.botFaction ? inspectedBase.id : null)} language={language} revealMap={revealMap} combatEvents={combatEvents} resourceEvents={resourceEvents} incomeEvents={incomeEvents} movementEvents={movementEvents} courierEvents={courierEvents} overlay={mapOverlay} focusTarget={focusTarget} onFocusArrived={focusArrived} onIncomeArrived={incomeArrived} onResourceArrived={resourceArrived} onAnimationsFinished={animationsFinished} onTileClick={selectTile} onSelectCoffee={(unitId) => { setSelectedCoffeeId(unitId); setSelectedId(null); setSelectedPosition(null); setSelectedCityId(null); setSelectedResource(null); setPanel(null); }} onCapture={(baseId, unitId) => send({ type: "CAPTURE", baseId, unitId })} onCollectCoins={(unitId) => send({ type: "COLLECT_COINS", unitId })} onPromote={(unitId) => send({ type: "PROMOTE", unitId })} onUnitAction={(unitId, action) => send({ type: action, unitId })} />
           <div className="map-legend"><span><i className="legend-human" />{text.yourTeam}</span><span><i className="legend-enemy" />{text.rival}</span><span><i className="legend-neutral" />{text.neutral}</span><span><i className="legend-fog" />{text.fog}</span></div>
           <div className="map-tip">{text.tip}</div>
           {resourceCity && <div className="context-actions" aria-label={text.train}>
@@ -755,7 +823,10 @@ function GameApp() {
               {cityRecruitLimitReached && <span> · {text.cityFull}</span>}
               {cityOccupied && <span> · {text.cityOccupied}</span>}
               {resourceCity.capture && <span> · {text.cityContested}</span>}
-              {incomeCut(game, resourceCity) > 0 && <span className="income-cut"> · {text.incomeCut.replace("{p}", String(Math.round(incomeCut(game, resourceCity) * 100)))}</span>}
+              {game.cables.some((cable) => cable.infected && cable.faction === resourceCity.owner && cable.baseIds.includes(resourceCity.id)) && <span className="income-cut"> · {text.incomeCut.replace("{p}", String(Math.round(incomeCut(game, resourceCity) * 100)))}</span>}
+              {resourceCity.usb && <span className="income-cut"> · {text.usbEffect.replace("{n}", String(resourceCity.usb.turnsLeft))}</span>}
+              {resourceCity.capacityCut && <span className="income-cut"> · {text.capacityEffect.replace("{n}", String(resourceCity.capacityCut.turnsLeft))}</span>}
+              {(resourceCity.usb || resourceCity.capacityCut) && <span> · {text.effectRebootHint}</span>}
             </div>
             <div className="context-options">
               {availableRecruit.map((kind) => {
@@ -841,7 +912,8 @@ function GameApp() {
                 <img src="game-art/world/icon-infect.png" alt="" /><strong>{text.infect}</strong><small>{text.infectHint.replace("{p}", String(Math.round(cableCut(game, game.playerFaction) * 100)))}</small>
               </button>}
               {canReboot(game, selectedUnit) && <button type="button" className="context-option sabotage-action ready" onClick={() => send({ type: "REBOOT", unitId: selectedUnit.id })}>
-                <img src="game-art/world/icon-reboot.png" alt="" /><strong>{text.reboot}</strong><small>{text.rebootHint}</small>
+                <img src="game-art/world/icon-reboot.png" alt="" />{(() => { const cityOnly = sabotagedCityAt(game, selectedUnit) && !cablesAt(game, selectedUnit).some((cable) => cable.faction === selectedUnit.faction && cable.infected);
+                  return <><strong>{cityOnly ? text.rebootCity : text.reboot}</strong><small>{cityOnly ? text.rebootCityHint : text.rebootHint}</small></>; })()}
               </button>}
               {securityLevel(game, game.playerFaction) >= 3 && <button type="button" className="context-option sabotage-action" disabled={!canSecurityCheck(game, selectedUnit)}
                 onClick={() => send({ type: "SECURITY_CHECK", unitId: selectedUnit.id })}>
@@ -849,10 +921,36 @@ function GameApp() {
               </button>}
             </div>
           </div>}
+          {courierUnit && <div className="context-actions courier-status" role="status">
+            {game.deliveries.filter((entry) => entry.unitId === courierUnit.id).map((entry) => <div className="context-title" key={entry.id}>{text.inTransit.replace("{item}", courierText.itemNames[entry.item])}</div>)}
+            {courierUnit.item && <div className="context-title">{text.holding.replace("{item}", courierText.itemNames[courierUnit.item])}{throwMode ? ` · ${text.throwHint}` : ""}</div>}
+            {roversNear(game, courierUnit.faction, courierUnit, game.playerFaction).length > 0 && (orderOpen || game.deliveries.some((entry) => entry.unitId === courierUnit.id)) && <p className="rover-warning">{text.roverWarning}</p>}
+            <div className="context-options">
+              {courierUnit.item && <button type="button" className={`context-option sabotage-action${throwMode ? " ready" : ""}`} disabled={courierUnit.attacked || !throwTargets(game, courierUnit).length}
+                aria-pressed={throwMode} onClick={() => { setThrowMode((value) => !value); setOrderOpen(false); }}>
+                <img src={`game-art/world/${COURIER_ITEM_ART[courierUnit.item]}`} alt="" /><strong>{courierText.throwLabels[courierUnit.item]}</strong>
+                <small>{courierUnit.attacked ? text.throwSpent : throwTargets(game, courierUnit).length ? courierText.itemEffects[courierUnit.item] : text.noThrowTarget}</small>
+              </button>}
+              <button type="button" className="context-option sabotage-action" aria-expanded={orderOpen} onClick={() => { setOrderOpen((value) => !value); setThrowMode(false); }}>
+                <img src="game-art/world/icon-courier.png" alt="" /><strong>{text.order}</strong><small>{text.orderTitle}</small>
+              </button>
+            </div>
+            {orderOpen && <div className="context-options courier-options">
+              {DELIVERY_ORDER.map((item) => {
+                const locked = orderLock(item);
+                return <button type="button" key={item} className={`context-option${locked ? " locked-option" : ""}`} disabled={Boolean(locked) || displayedTokens < DELIVERY_ITEMS[item].cost}
+                  aria-label={`${courierText.itemNames[item]} · ${locked ?? `${DELIVERY_ITEMS[item].cost} ${text.tokens}`}`}
+                  onClick={() => { send({ type: "ORDER", unitId: courierUnit.id, item }); setOrderOpen(false); }}>
+                  <img src={`game-art/world/${COURIER_ITEM_ART[item]}`} alt="" /><strong>{courierText.itemNames[item]} · {DELIVERY_ITEMS[item].cost}</strong><small>{locked ?? courierText.itemEffects[item]}</small>
+                </button>;
+              })}
+            </div>}
+          </div>}
           {!selectedUnit && !resourceCity && !selectedResource && inspectedTile && (inspectedTile.explored || revealMap) && (inspectedBase || (inspectedTile.poi && !inspectedTile.poiClaimed) || inspectedEnemy) && <div className="context-actions" aria-label={inspectedBase ? (inspectedBase.owner ? text.enemyCompany : text.startupTitle) : inspectedEnemy ? text.opponent : inspectedTile.poi === "treasury" ? text.treasureTitle : text.coffeeTitle}>
             {inspectedEnemy && <div className="context-title">{inspectedEnemy.name[language]} · {unitName(inspectedEnemy.kind)} · {inspectedEnemy.hp}/{UNIT_DEFINITIONS[inspectedEnemy.kind].maxHp} HP</div>}
             {inspectedBase && <><div className="context-title">{inspectedBase.name[language]} · {inspectedBase.owner ? text.enemyCompany : text.startupTitle}</div>
               <div className="context-title">{inspectedBase.owner ? text.enemyCompanyDetail : text.startupDetail}</div>
+              {(inspectedBase.usb || inspectedBase.capacityCut) && <div className="context-title income-cut">{[inspectedBase.usb && text.usbEffect.replace("{n}", String(inspectedBase.usb.turnsLeft)), inspectedBase.capacityCut && text.capacityEffect.replace("{n}", String(inspectedBase.capacityCut.turnsLeft))].filter(Boolean).join(" · ")}</div>}
               {inspectedBase.capture && <div className="capture-inspection">{inspectedBase.capture.readyTurn <= game.turn ? text.captureReadyHint : text.negotiationsHint}</div>}</>}
             {!inspectedBase && inspectedTile.poi && !inspectedTile.poiClaimed && <><div className="context-title">{inspectedTile.poi === "treasury" ? text.treasureTitle : text.coffeeTitle}</div><div className="context-title">{inspectedTile.poi === "treasury" ? text.treasureDetail : text.coffeeDetail}</div></>}
           </div>}
@@ -892,7 +990,7 @@ function GameApp() {
         </section>
       </div>}
       {welcome && game.status === "running" && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="welcome-title"><h2 id="welcome-title">{text.welcomeTitle}</h2><p>{text.welcomeText}</p><button className="launch-button" type="button" onClick={() => setWelcome(false)}>{text.close} <span>↗</span></button></section></div>}
-      {intro && !welcome && game.status === "running" && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="intro-title"><h2 id="intro-title">{intro === "cables" ? text.cablesTitle : text.introTitle}</h2><p>{intro === "cables" ? (game.playerFaction === "robots" ? text.cablesRobotText : text.cablesText) : game.playerFaction === "robots" ? text.introRobotText : text.introText}</p><button className="launch-button" type="button" onClick={() => setIntro(null)}>{text.gotIt} <span>↗</span></button></section></div>}
+      {intro && !welcome && game.status === "running" && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="intro-title"><h2 id="intro-title">{intro === "cables" ? text.cablesTitle : intro === "delivery" ? text.deliveryTitle : text.introTitle}</h2><p>{intro === "cables" ? (game.playerFaction === "robots" ? text.cablesRobotText : text.cablesText) : intro === "delivery" ? (game.playerFaction === "robots" ? text.deliveryRobotText : text.deliveryText) : game.playerFaction === "robots" ? text.introRobotText : text.introText}</p><button className="launch-button" type="button" onClick={() => setIntro(null)}>{text.gotIt} <span>↗</span></button></section></div>}
       {game.status !== "running" && !resultPending && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title"><div className="coffee-cup">{game.status === "won" ? "🏆" : "🤖"}</div><div className="eyebrow">{game.status === "won" ? text.statusWin : text.statusLost}</div><h2 id="result-title">{game.status === "won" ? text.won : text.lost}</h2><button className="launch-button" type="button" onClick={clearGame}>{text.next} <span>↗</span></button></section></div>}
       {error && <div className="error-toast" role="alert">{error}<button type="button" onClick={() => dispatch(setError(null))}>✕</button></div>}
       {replaying && <div className="ai-playback-block" role="status" aria-label={text.opponentTurn} />}

@@ -1242,3 +1242,16 @@ html:has(.rules-page), body:has(.rules-page) {
 .sabotage-action.ready { border-color: #8fe36b; }
 .sabotage-action small { white-space: normal; line-height: 1.2; }
 .income-cut { color: #ffb38a; }
+
+/* Stage 4: courier deliveries. */
+.courier-status .rover-warning {
+  margin: 4px 0;
+  color: #ff9b8f;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.courier-options .context-option img {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}

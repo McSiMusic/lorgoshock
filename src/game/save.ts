@@ -3,19 +3,25 @@ import { UNIT_BY_TIER, UNIT_DEFINITIONS, type GameState } from "./model";
 import { revealForBot } from "./rules";
 import { claimCityTerritory } from "./territory";
 
-/** v3: cables and viruses (stage 3). Older saves are dropped, not migrated. */
-export const SAVE_KEY = "lorgoshock-save-v3";
-export const LEGACY_SAVE_KEYS = ["lorgoshock-save-v1", "lorgoshock-save-v2"] as const;
+/** v4: courier deliveries and rovers (stage 4). Older saves are dropped, not migrated. */
+export const SAVE_KEY = "lorgoshock-save-v4";
+export const LEGACY_SAVE_KEYS = ["lorgoshock-save-v1", "lorgoshock-save-v2", "lorgoshock-save-v3"] as const;
 const faction = z.enum(["lorgoshki", "robots"]);
 const name = z.object({ en: z.string().min(1), ru: z.string().min(1) });
 const position = { x: z.number().int().nonnegative(), y: z.number().int().nonnegative() };
 const unit = z.object({
   id: z.string().min(1), name, gender: z.enum(["male", "female"]), ...position, faction,
-  kind: z.enum(["junior", "middle", "senior", "workerBot", "workerBotV2", "workerBotV3", "virus"]),
+  kind: z.enum(["junior", "middle", "senior", "workerBot", "workerBotV2", "workerBotV3", "virus", "rover"]),
   homeBaseId: z.string().nullable(), hp: z.number().positive(), xp: z.number().int().nonnegative(), moved: z.boolean(), attacked: z.boolean(),
   coffeeBoostTurn: z.number().int().positive().optional(),
   coffeeMovementBoost: z.boolean().optional(),
   revealed: z.literal(true).optional(),
+  item: z.enum(["icedCoffee", "usb", "capacityCut"]).optional(),
+});
+const cityEffect = z.object({ faction, turnsLeft: z.number().int().min(1).max(3) });
+const delivery = z.object({
+  id: z.number().int().positive(), unitId: z.string().min(1), item: z.enum(["icedCoffee", "usb", "capacityCut", "medkit"]),
+  cost: z.number().int().nonnegative(), arriveTurn: z.number().int().positive(),
 });
 const visit = z.object({ ...position, unitId: z.string(), readyTurn: z.number().int().positive() });
 const cable = z.object({
@@ -28,6 +34,8 @@ const base = z.object({
   progress: z.number().int().nonnegative(), resourceRange: z.union([z.literal(3), z.literal(5)]),
   capture: z.object({ unitId: z.string(), faction, readyTurn: z.number().int().positive() }).optional(),
   captureResult: z.object({ faction, turn: z.number().int().positive() }).optional(),
+  usb: cityEffect.optional(),
+  capacityCut: cityEffect.optional(),
 });
 const tile = z.object({
   ...position, terrain: z.enum(["plain", "forest", "mountain", "water"]), geese: z.boolean(),
@@ -50,6 +58,8 @@ export const savedGameSchema: z.ZodType<GameState> = z.object({
   coffeeBreaks: z.array(z.object({ ...position, unitId: z.string(), readyTurn: z.number().int().positive() })),
   coinVisits: z.array(visit),
   cables: z.array(cable),
+  deliveries: z.array(delivery),
+  nextDeliveryId: z.number().int().positive(),
   pendingProgress: z.array(z.object({ id: z.number().int().positive(), ...position, baseId: z.string(), faction, cost: z.number().int().nonnegative(), progress: z.number().int().positive() })).optional(),
   botExplored: z.string().regex(/^[01]*$/).optional(),
   status: z.literal("running"),
@@ -77,6 +87,10 @@ export const savedGameSchema: z.ZodType<GameState> = z.object({
     && new Set(state.units.map((unit) => unit.id)).size === state.units.length
     && new Set(state.bases.map((base) => base.id)).size === state.bases.length
     && state.logs.every((event) => event.id < state.nextEventId)
+    && state.deliveries.every((entry) => entry.id < state.nextDeliveryId
+      && state.units.some((unit) => unit.id === entry.unitId && unit.faction === "lorgoshki"))
+    && state.units.every((unit) => !unit.item || unit.faction === "lorgoshki")
+    && state.bases.every((base) => [base.usb, base.capacityCut].every((effect) => !effect || (base.owner !== null && effect.faction !== base.owner)))
     && (state.botExplored === undefined || state.botExplored.length === state.size * state.size);
   if (!valid) ctx.addIssue({ code: "custom", message: "Invalid saved game state" });
 }).transform((state): GameState => {

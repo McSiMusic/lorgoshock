@@ -6,12 +6,14 @@ export type TechnologyBranch = { name: string; levels: [TechnologyLevel, Technol
 
 /** Implemented levels per branch. The tree shows the rest as "coming later". */
 export const IMPLEMENTED_TECHNOLOGY_LEVELS: Record<Faction, [number, number, number]> = {
-  lorgoshki: [3, 0, 3],
+  lorgoshki: [3, 3, 3],
   robots: [3, 3, 0],
 };
 
 /** Robots' cable sabotage branch (virus, income cut). */
 export const STARLINKEDIN_BRANCH = 1;
+/** Lorgoshki's courier delivery branch (USB stick, capacity cut, medkit). */
+export const DELIVERY_BRANCH = 1;
 /** Lorgoshki's security team branch (virus detection). */
 export const SECURITY_BRANCH = 2;
 
@@ -30,9 +32,9 @@ export const TECHNOLOGIES: Record<Language, Record<Faction, [TechnologyBranch, T
         { name: "Продажа себя за x3 от рынка", detail: "В резюме ты не преувеличиваешь — ты масштабируешь впечатление. Открывает найм Сеньора." },
       ] },
       { name: "Доставка", levels: [
-        { name: "Заражённая флешка", detail: "Скоро: курьер привезёт флешку, которая урежет доход вражеской компании. Пока курьер стоит в пробке." },
-        { name: "Снижение вместимости", detail: "Скоро: доставка, после которой во вражеской компании станет на одно рабочее место меньше. «Мы оптимизировали опенспейс»." },
-        { name: "Доставка хилок", detail: "Скоро: курьер привезёт аптечку прямо на передовую. Чаевые не включены." },
+        { name: "Заражённая флешка", detail: "Курьер привозит флешку (5 токенов). Брось её во вражескую компанию в радиусе 3: доход −50% на 3 её хода. «Нашёл на парковке, вставил — работает»." },
+        { name: "Снижение вместимости", detail: "Курьер привозит приказ об «оптимизации» (5 токенов). Брось во вражескую компанию в радиусе 3: вместимость −1 на 3 её хода. «Мы оптимизировали опенспейс»." },
+        { name: "Доставка хилок", detail: "Курьер привозит аптечку (4 токена): получатель сразу восстанавливает половину здоровья, не тратя действие. Чаевые не включены." },
       ] },
       { name: "Служба безопасности", levels: [
         { name: "Подозрительная активность", detail: "Над юнитом появляется «!», если в радиусе 3 клеток есть вирус. Безопасник уже проверяет ваши флешки." },
@@ -66,9 +68,9 @@ export const TECHNOLOGIES: Record<Language, Record<Faction, [TechnologyBranch, T
         { name: "Sell yourself at 3× market rate", detail: "It's not exaggeration, it's scaling your personal brand. Unlocks hiring Seniors." },
       ] },
       { name: "Delivery", levels: [
-        { name: "Infected USB stick", detail: "Coming soon: a courier delivers a USB stick that cuts a rival company's income. The courier is stuck in traffic." },
-        { name: "Capacity cut", detail: "Coming soon: a delivery that leaves a rival company one seat short. \"We optimized the open space.\"" },
-        { name: "First-aid delivery", detail: "Coming soon: a courier brings a med kit straight to the front line. Tip not included." },
+        { name: "Infected USB stick", detail: "A courier brings a USB stick (5 tokens). Throw it into a rival company within 3 tiles: income −50% for 3 of its turns. \"Found it in the parking lot, plugged it in — works.\"" },
+        { name: "Capacity cut", detail: "A courier brings an \"optimization\" memo (5 tokens). Throw it into a rival company within 3 tiles: capacity −1 for 3 of its turns. \"We optimized the open space.\"" },
+        { name: "First-aid delivery", detail: "A courier brings a med kit (4 tokens): the recipient instantly restores half its health without spending its action. Tip not included." },
       ] },
       { name: "Security team", levels: [
         { name: "Suspicious activity", detail: "A \"!\" appears above a unit when a virus is within 3 tiles. Security is already checking your USB sticks." },

@@ -1,5 +1,5 @@
-import { UNIT_BY_TIER, UNIT_DEFINITIONS, type Faction, type GameState } from "./model";
-import { buildCables, cityCapacity, cityOccupancy, gridDistance, progressToNextRank, xpToPromote } from "./rules";
+import { CITY_EFFECT_TURNS, UNIT_BY_TIER, UNIT_DEFINITIONS, type Faction, type GameState } from "./model";
+import { buildCables, cityCapacity, isDeliveryUnlocked, cityOccupancy, gridDistance, progressToNextRank, xpToPromote } from "./rules";
 import { savedGameSchema } from "./save";
 import { stateHash } from "./testing/hash";
 
@@ -44,6 +44,7 @@ export function checkInvariants(state: GameState, options: InvariantOptions = {}
     if (!tile) fail(`${unit.id} is off the map at ${key}`);
     else if (tile.terrain === "water" && !tile.bridge) fail(`${unit.id} stands on water at ${key}`);
     if (unit.revealed && unit.kind !== "virus") fail(`${unit.id} is marked revealed but is not a virus`);
+    if (unit.item && unit.faction !== "lorgoshki") fail(`${unit.id} holds a courier item but is not a Lorgoshki unit`);
     if (unit.kind === "virus" && state.bases.some((base) => base.x === unit.x && base.y === unit.y && base.owner !== unit.faction)) {
       fail(`virus ${unit.id} stands on a company it does not own at ${key}`);
     }
@@ -58,7 +59,15 @@ export function checkInvariants(state: GameState, options: InvariantOptions = {}
     baseIds.add(base.id);
     if (!Number.isInteger(base.rank) || base.rank < 1 || base.rank > 4) fail(`${base.id} rank ${base.rank}`);
     if (base.progress < 0 || (base.rank < 4 && base.progress >= progressToNextRank(base.rank))) fail(`${base.id} progress ${base.progress} at rank ${base.rank}`);
-    if (base.owner && cityOccupancy(state, base) > cityCapacity(base)) fail(`${base.id} has ${cityOccupancy(state, base)} units bound, capacity ${cityCapacity(base)}`);
+    // A capacity cut may leave a company over its reduced capacity (units stay, hiring stops), never over level + 1.
+    if (base.owner && cityOccupancy(state, base) > base.rank + 1) fail(`${base.id} has ${cityOccupancy(state, base)} units bound, level capacity ${base.rank + 1}`);
+    if (cityCapacity(base) !== Math.max(0, base.rank + 1 - (base.capacityCut ? 1 : 0))) fail(`${base.id} capacity ${cityCapacity(base)} ignores its capacity cut`);
+    for (const [key, effect] of [["usb", base.usb], ["capacityCut", base.capacityCut]] as const) {
+      if (!effect) continue;
+      if (!base.owner) fail(`${key} on neutral company ${base.id}`);
+      else if (effect.faction === base.owner) fail(`${key} on ${base.id} thrown by its own side`);
+      if (!Number.isInteger(effect.turnsLeft) || effect.turnsLeft < 1 || effect.turnsLeft > CITY_EFFECT_TURNS) fail(`${key} on ${base.id} has ${effect.turnsLeft} turns left`);
+    }
     if (base.capture) {
       const capturer = state.units.find((unit) => unit.id === base.capture?.unitId);
       if (!capturer || capturer.faction !== base.capture.faction || capturer.x !== base.x || capturer.y !== base.y) fail(`${base.id} capture refers to an absent unit`);
@@ -71,6 +80,18 @@ export function checkInvariants(state: GameState, options: InvariantOptions = {}
       const unit = state.units.find((candidate) => candidate.id === visit.unitId);
       if (!unit || unit.x !== visit.x || unit.y !== visit.y) fail(`${label} visit at ${visit.x},${visit.y} refers to an absent unit`);
     }
+  }
+
+  // Courier deliveries: one per live Lorgoshki unit, for an unlocked item, arriving within a turn.
+  const recipients = new Set<string>();
+  for (const entry of state.deliveries) {
+    const unit = state.units.find((candidate) => candidate.id === entry.unitId);
+    if (!unit || unit.faction !== "lorgoshki") fail(`delivery ${entry.id} goes to an absent or non-Lorgoshki unit ${entry.unitId}`);
+    if (recipients.has(entry.unitId)) fail(`two deliveries on the way to ${entry.unitId}`);
+    recipients.add(entry.unitId);
+    if (!isDeliveryUnlocked(state, entry.item)) fail(`delivery ${entry.id} of a locked item ${entry.item}`);
+    if (entry.id >= state.nextDeliveryId) fail(`delivery id ${entry.id} not below nextDeliveryId ${state.nextDeliveryId}`);
+    if (entry.arriveTurn > state.turn + 1) fail(`delivery ${entry.id} arrives on turn ${entry.arriveTurn}, too late`);
   }
 
   // Cables: a spanning forest per side over land paths, always in sync with the map and city owners.

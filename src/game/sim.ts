@@ -1,7 +1,7 @@
 import { playAiTurn } from "./ai";
 import { createSession, type EngineSession, type PlayCommand } from "./engine";
 import { checkInvariants } from "./invariants";
-import { UNIT_BY_TIER, type Faction, type GameState, type UnitKind } from "./model";
+import { UNIT_BY_TIER, type DeliveryItem, type Faction, type GameState, type UnitKind } from "./model";
 import { clearEvents, type Replay } from "./replay";
 import { cityIncome, createGame, incomeForRank } from "./rules";
 
@@ -25,6 +25,8 @@ export type GameResult = {
   killsByKind: Partial<Record<UnitKind, number>>;
   /** Cables and viruses: income lost to infected cables per victim side, and how often viruses were spotted. */
   sabotage: { incomeLost: Record<Faction, number>; income: Record<Faction, number>; virusesRevealed: number };
+  /** Courier deliveries: orders per item, and how many arrived or were ruined by a rover. */
+  deliveries: { ordered: Partial<Record<DeliveryItem, number>>; delivered: number; failed: number };
   rejected: number;
   violations: string[];
   replay?: Replay;
@@ -68,6 +70,7 @@ export function playGame(options: GameOptions): GameResult {
     hires: { lorgoshki: {}, robots: {} }, promotions: {}, tech: { lorgoshki: [0, 0, 0], robots: [0, 0, 0] },
     actions: { lorgoshki: {}, robots: {} }, damageByKind: {}, killsByKind: {}, rejected: 0, violations: [], ms: 0,
     sabotage: { incomeLost: { lorgoshki: 0, robots: 0 }, income: { lorgoshki: 0, robots: 0 }, virusesRevealed: 0 },
+    deliveries: { ordered: {}, delivered: 0, failed: 0 },
   };
   const commands: PlayCommand[] = [];
   const base = createSession(state, {
@@ -75,6 +78,10 @@ export function playGame(options: GameOptions): GameResult {
       combat(attacker, _defender, dealt, _counter, lethal) {
         result.damageByKind[attacker.kind] = (result.damageByKind[attacker.kind] ?? 0) + dealt;
         if (lethal) result.killsByKind[attacker.kind] = (result.killsByKind[attacker.kind] ?? 0) + 1;
+      },
+      delivery(_item, delivered) {
+        if (delivered) result.deliveries.delivered += 1;
+        else result.deliveries.failed += 1;
       },
     },
   });
@@ -100,6 +107,7 @@ export function playGame(options: GameOptions): GameResult {
         if (options.record) commands.push(command);
         const counts = result.actions[actor];
         counts[command.type] = (counts[command.type] ?? 0) + 1;
+        if (command.type === "ORDER") result.deliveries.ordered[command.item] = (result.deliveries.ordered[command.item] ?? 0) + 1;
         if (command.type === "HIRE") result.hires[actor][command.kind] = (result.hires[actor][command.kind] ?? 0) + 1;
         if (command.type === "PROMOTE") {
           const kind = state.units.find((unit) => unit.id === command.unitId)?.kind;

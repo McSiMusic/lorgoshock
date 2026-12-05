@@ -1,5 +1,5 @@
-import type { Base, BotAction, CombatEvent, Faction, GameCommand, GameEvent, GameState, IncomeEvent, MovementEvent, ResourceEvent, Tile, Unit, UnitKind } from "./model";
-import { UNIT_BY_TIER, UNIT_DEFINITIONS, UNIT_NAMES_EN } from "./model";
+import type { Base, BotAction, CombatEvent, CourierEvent, DeliveryItem, Faction, GameCommand, GameEvent, GameState, IncomeEvent, MovementEvent, ResourceEvent, Tile, Unit, UnitKind } from "./model";
+import { CITY_EFFECT_TURNS, COFFEE_THROW_DAMAGE, DELIVERY_ITEMS, UNIT_BY_TIER, UNIT_DEFINITIONS, UNIT_NAMES_EN } from "./model";
 import { hash, makeIdentity } from "./names";
 import { STARLINKEDIN_BRANCH, TECHNOLOGIES, researchCost } from "./technologies";
 import {
@@ -16,6 +16,10 @@ import {
   canMoveTo,
   canReboot,
   canSecurityCheck,
+  canThrowAt,
+  orderBlocker,
+  roversNear,
+  sabotagedCityAt,
   cityIncome,
   isUnitVisibleTo,
   SECURITY_CHECK_RADIUS,
@@ -50,11 +54,12 @@ export type EngineEvents = {
   resourceEvents: ResourceEvent[];
   incomeEvents: IncomeEvent[];
   movementEvents: MovementEvent[];
+  courierEvents: CourierEvent[];
   botActions: BotAction[];
 };
 
 /** UI-only event id counters. They are not part of the game state; the worker keeps them across messages. */
-export type EventIds = { combat: number; income: number; movement: number };
+export type EventIds = { combat: number; income: number; movement: number; courier?: number };
 
 export type EngineOptions = {
   /** Record before/after snapshots of visible bot actions for the UI replay. Off in headless runs. */
@@ -63,6 +68,7 @@ export type EngineOptions = {
   /** Read-only hook for statistics (simulator). Must not change the state. */
   observer?: {
     combat?(attacker: Unit, defender: Unit, dealt: number, counterattack: boolean, lethal: boolean): void;
+    delivery?(item: DeliveryItem, delivered: boolean): void;
   };
 };
 
@@ -76,7 +82,7 @@ export class GameCommandError extends Error {
 }
 
 export function emptyEvents(): EngineEvents {
-  return { combatEvents: [], events: [], resourceEvents: [], incomeEvents: [], movementEvents: [], botActions: [] };
+  return { combatEvents: [], events: [], resourceEvents: [], incomeEvents: [], movementEvents: [], courierEvents: [], botActions: [] };
 }
 
 export type EngineSession = {
@@ -102,7 +108,7 @@ export function applyCommand(state: GameState, command: PlayCommand, options: En
 export function createSession(state: GameState, options: EngineOptions = {}, events: EngineEvents = emptyEvents()): EngineSession {
   const game = state;
   const ids = options.ids ?? { combat: 0, income: 0, movement: 0 };
-  const { combatEvents, resourceEvents, incomeEvents, movementEvents, botActions } = events;
+  const { combatEvents, resourceEvents, incomeEvents, movementEvents, courierEvents, botActions } = events;
   const notifications = events.events;
 
   function unitAt(x: number, y: number): Unit | undefined {
@@ -197,6 +203,7 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
     game.units = game.units.filter((candidate) => candidate.id !== unit.id);
     game.coffeeBreaks = game.coffeeBreaks.filter((coffee) => coffee.unitId !== unit.id);
     game.coinVisits = game.coinVisits.filter((visit) => visit.unitId !== unit.id);
+    game.deliveries = game.deliveries.filter((entry) => entry.unitId !== unit.id);
   }
 
   function resolveAttack(attacker: Unit, defender: Unit): boolean {
@@ -334,11 +341,21 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
     const cleared = cablesAt(game, unit).filter((cable) => cable.faction === unit.faction && cable.infected);
     const ours = cleared.filter((cable) => cable.infected?.faction === game.playerFaction);
     for (const cable of cleared) delete cable.infected;
+    const city = sabotagedCityAt(game, unit);
+    if (city) {
+      const thrower = city.usb?.faction ?? city.capacityCut?.faction;
+      delete city.usb;
+      delete city.capacityCut;
+      if (thrower === game.playerFaction) {
+        notify(`«${city.name.ru}» откатила изменения: флешку отформатировали, опенспейс вернули.`,
+          `${city.name.en} rolled back the changes: the USB stick is formatted, the open space is back.`);
+      }
+    }
     unit.moved = true;
     unit.attacked = true;
     if (unit.faction === game.playerFaction || game.tiles[unit.y * game.size + unit.x]?.visible) {
-      notify(`${unit.name.ru}: «А вы пробовали выключить и включить?» Кабель снова работает.`,
-        `${unit.name.en}: "Have you tried turning it off and on again?" The cable works again.`);
+      notify(`${unit.name.ru}: «А вы пробовали выключить и включить?» ${cleared.length ? "Кабель снова работает." : "Компания снова работает."}`,
+        `${unit.name.en}: "Have you tried turning it off and on again?" ${cleared.length ? "The cable works again." : "The company works again."}`);
     }
     // The infector learns its sabotage is over even without seeing who fixed it.
     for (const cable of ours) {
@@ -388,6 +405,131 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
       if (victim.hp <= 0) {
         removeUnit(victim);
         if (visible) notifyDeath(victim);
+      }
+    }
+  }
+
+  /** ORDER: a Lorgoshki unit orders a courier delivery; tokens are paid now, the item arrives next turn. */
+  function order(unit: Unit, item: DeliveryItem): void {
+    const blocker = orderBlocker(game, unit, item);
+    if (blocker) throw new GameCommandError(ORDER_ERRORS[blocker].ru, ORDER_ERRORS[blocker].en);
+    const cost = DELIVERY_ITEMS[item].cost;
+    game.tokens.lorgoshki -= cost;
+    game.deliveries.push({ id: game.nextDeliveryId++, unitId: unit.id, item, cost, arriveTurn: game.turn + 1 });
+    if (unit.faction === game.playerFaction) {
+      logEvent(game, `${unit.name.ru} заказывает ${ITEM_NAMES[item].ru} (−${cost} токенов): курьер приедет на следующем ходу.`,
+        `${unit.name.en} orders ${ITEM_NAMES[item].en} (−${cost} tokens): the courier arrives next turn.`);
+    }
+  }
+
+  /** Nearest free land tile to a unit (where the courier stops); the unit's own tile if none is free. */
+  function courierStop(unit: Unit): { x: number; y: number } {
+    let best: { x: number; y: number } | null = null;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const tile of game.tiles) {
+      const distance = gridDistance(tile, unit);
+      if (distance === 0 || distance >= bestDistance || (tile.terrain === "water" && !tile.bridge) || unitAt(tile.x, tile.y) || baseAt(tile.x, tile.y)) continue;
+      best = { x: tile.x, y: tile.y };
+      bestDistance = distance;
+    }
+    return best ?? { x: unit.x, y: unit.y };
+  }
+
+  /** Start of a side's turn: its due courier deliveries arrive, unless an enemy rover is within 2 tiles of the recipient. */
+  function deliverOrders(faction: Faction): void {
+    const due = game.deliveries.filter((entry) => entry.arriveTurn <= game.turn
+      && game.units.some((unit) => unit.id === entry.unitId && unit.faction === faction));
+    if (!due.length) return;
+    game.deliveries = game.deliveries.filter((entry) => !due.includes(entry));
+    for (const entry of due) {
+      const unit = game.units.find((candidate) => candidate.id === entry.unitId)!;
+      const rover = roversNear(game, unit.faction, unit)[0];
+      const visible = unit.faction === game.playerFaction || Boolean(game.tiles[unit.y * game.size + unit.x]?.visible);
+      const from = courierStop(unit);
+      if (visible) courierEvents.push({ id: (ids.courier = (ids.courier ?? 0) + 1), unitId: unit.id, from, to: { x: unit.x, y: unit.y }, item: entry.item, failed: Boolean(rover) });
+      options.observer?.delivery?.(entry.item, !rover);
+      if (rover) {
+        const joke = COURIER_FAIL_JOKES[hash(`${game.seed}:${entry.id}:fail`) % COURIER_FAIL_JOKES.length];
+        if (unit.faction === game.playerFaction) {
+          notify(`Доставка сорвалась: ровер рядом с ${unit.name.ru} забрал заказ, ${entry.cost} токенов сгорели. ${joke.ru}`,
+            `Delivery failed: a rover next to ${unit.name.en} took the order, ${entry.cost} tokens are gone. ${joke.en}`);
+        } else if (rover.faction === game.playerFaction) {
+          notify(`${rover.name.ru} перехватывает доставку противника: «${ITEM_NAMES[entry.item].ru}» теперь наш.`,
+            `${rover.name.en} intercepts an enemy delivery: the ${ITEM_NAMES[entry.item].en} is ours now.`);
+        }
+        continue;
+      }
+      if (entry.item === "medkit") {
+        const healed = Math.min(UNIT_DEFINITIONS[unit.kind].maxHp - unit.hp, Math.ceil(UNIT_DEFINITIONS[unit.kind].maxHp / 2));
+        unit.hp += healed;
+        if (visible) {
+          logEvent(game, `Курьер привёз ${unit.name.ru} аптечку: +${healed} HP. Чаевые не включены.`,
+            `A courier brought ${unit.name.en} a med kit: +${healed} HP. Tip not included.`);
+        }
+      } else {
+        unit.item = entry.item;
+        if (unit.faction === game.playerFaction) {
+          notify(`Курьер привёз ${unit.name.ru} ${ITEM_NAMES[entry.item].ru}. ${ITEM_HINTS[entry.item].ru}`,
+            `A courier brought ${unit.name.en} ${ITEM_NAMES[entry.item].en}. ${ITEM_HINTS[entry.item].en}`);
+        }
+      }
+    }
+  }
+
+  /** THROW: a held item flies up to 3 tiles. Coffee hits a unit for 2 (no counterattack); a USB stick or capacity cut lands in a company. */
+  function throwItem(unit: Unit, x: number, y: number): boolean {
+    if (!canThrowAt(game, unit, { x, y }) || !unit.item) return false;
+    const item = unit.item;
+    delete unit.item;
+    unit.attacked = true;
+    unit.moved = true;
+    if (item === "icedCoffee") {
+      const target = unitAt(x, y)!;
+      const dealt = Math.min(target.hp, COFFEE_THROW_DAMAGE);
+      const lethal = dealt >= target.hp;
+      options.observer?.combat?.(unit, target, dealt, false, lethal);
+      const visible = unit.faction === game.playerFaction || target.faction === game.playerFaction || Boolean(game.tiles[unit.y * game.size + unit.x]?.explored);
+      if (visible && (unit.faction === game.playerFaction || game.tiles[unit.y * game.size + unit.x]?.explored) && (target.faction === game.playerFaction || game.tiles[y * game.size + x]?.explored)) {
+        combatEvents.push({ id: ++ids.combat, attacker: { ...unit }, defender: { ...target }, counterattack: false, lethal, advance: false, item: "icedCoffee" });
+      }
+      target.hp -= dealt;
+      if (visible) logEvent(game, `${unit.name.ru} метает айс-латте в ${target.name.ru}: −${dealt} HP. Лёд был лишним.`, `${unit.name.en} throws an iced latte at ${target.name.en}: −${dealt} HP. The ice was a bit much.`);
+      if (target.hp <= 0) {
+        removeUnit(target);
+        if (visible) notifyDeath(target);
+        gainExperience(unit, visible);
+      }
+      return true;
+    }
+    const base = baseAt(x, y)!;
+    const effect = { faction: unit.faction, turnsLeft: CITY_EFFECT_TURNS };
+    if (item === "usb") base.usb = effect;
+    else base.capacityCut = effect;
+    const text = item === "usb"
+      ? { ru: `доход −50% на ${CITY_EFFECT_TURNS} хода. «Нашёл на парковке, вставил — работает».`, en: `income −50% for ${CITY_EFFECT_TURNS} turns. "Found it in the parking lot, plugged it in — works."` }
+      : { ru: `вместимость −1 на ${CITY_EFFECT_TURNS} хода. «Мы оптимизировали опенспейс».`, en: `capacity −1 for ${CITY_EFFECT_TURNS} turns. "We optimized the open space."` };
+    if (unit.faction === game.playerFaction) {
+      notify(`${unit.name.ru} подкидывает в «${base.name.ru}» ${ITEM_NAMES[item].ru}: ${text.ru}`, `${unit.name.en} slips ${ITEM_NAMES[item].en} into ${base.name.en}: ${text.en}`);
+    } else if (base.owner === game.playerFaction) {
+      notify(`В «${base.name.ru}» подкинули ${ITEM_NAMES[item].ru}: ${text.ru} Юнит на клетке компании может нажать «Перезагрузить».`,
+        `Someone slipped ${ITEM_NAMES[item].en} into ${base.name.en}: ${text.en} A unit on the company tile can press Reboot.`);
+    }
+    return true;
+  }
+
+  /** End of a side's turn: thrown effects on its companies tick down (after income, so a USB stick cuts exactly 3 incomes). */
+  function tickCityEffects(faction: Faction): void {
+    for (const base of game.bases.filter((entry) => entry.owner === faction)) {
+      for (const key of ["usb", "capacityCut"] as const) {
+        const effect = base[key];
+        if (!effect) continue;
+        effect.turnsLeft -= 1;
+        if (effect.turnsLeft > 0) continue;
+        delete base[key];
+        if (faction === game.playerFaction || effect.faction === game.playerFaction) {
+          logEvent(game, key === "usb" ? `Флешка в «${base.name.ru}» выдохлась: доход снова полный.` : `В «${base.name.ru}» вернули рабочие места: вместимость восстановлена.`,
+            key === "usb" ? `The USB stick in ${base.name.en} wore off: full income again.` : `${base.name.en} got its desks back: capacity restored.`);
+        }
       }
     }
   }
@@ -594,12 +736,14 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
       game.tokens[faction] += amount;
       if (faction === game.playerFaction) incomeEvents.push({ id: ++ids.income, x: base.x, y: base.y, amount });
     }
+    tickCityEffects(faction);
     if (faction === game.playerFaction) {
       game.activeFaction = game.botFaction;
       for (const base of game.bases) delete base.captureResult;
       // The bot's turn starts from what its units and companies see now (as the player's does in refreshVisibility).
       revealForBot(game);
       infrastructureBlackout(game.botFaction);
+      deliverOrders(game.botFaction);
       return;
     }
     game.turn += 1;
@@ -610,6 +754,7 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
       unit.attacked = false;
     }
     infrastructureBlackout(game.playerFaction);
+    deliverOrders(game.playerFaction);
     refreshVisibility();
   }
 
@@ -749,6 +894,20 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
         }
         break;
       }
+      case "ORDER": {
+        const unit = actorUnit(command.unitId);
+        if (!unit || !(command.item in DELIVERY_ITEMS)) throw new GameCommandError("Заказ недоступен.", "The order is unavailable.");
+        order(unit, command.item);
+        break;
+      }
+      case "THROW": {
+        const unit = actorUnit(command.unitId);
+        if (!unit || !throwItem(unit, command.x, command.y)) {
+          throw new GameCommandError("Бросок недоступен: нужен предмет в руках, цель в радиусе 3, и юнит ещё не атаковал.",
+            "Can't throw: you need an item in hand, a target within 3 tiles, and the unit must not have attacked yet.");
+        }
+        break;
+      }
       case "END_TURN":
         if (actor === game.playerFaction && game.pendingProgress?.length) {
           throw new GameCommandError("Дождитесь, пока звёзды долетят до компании.", "Wait for the stars to reach the company.");
@@ -772,7 +931,7 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
         return unit ? { position: { x: unit.x, y: unit.y }, destination: { x: command.x, y: command.y } } : null;
       }
       case "ATTACK": case "HEAL": case "CAPTURE": case "COFFEE": case "COLLECT_COINS": case "PROMOTE":
-      case "INFECT": case "REBOOT": case "SECURITY_CHECK": {
+      case "INFECT": case "REBOOT": case "SECURITY_CHECK": case "ORDER": case "THROW": {
         const unit = actorUnit(command.unitId);
         return unit ? { position: { x: unit.x, y: unit.y } } : null;
       }
@@ -819,6 +978,33 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
 
 /** StarLinkedIn 3 damage to enemy units on infected cable tiles (draft). */
 const BLACKOUT_DAMAGE = 2;
+
+const ITEM_NAMES: Record<DeliveryItem, { ru: string; en: string }> = {
+  icedCoffee: { ru: "айс-латте", en: "an iced latte" },
+  usb: { ru: "заражённую флешку", en: "an infected USB stick" },
+  capacityCut: { ru: "приказ об оптимизации", en: "an optimization memo" },
+  medkit: { ru: "аптечку", en: "a med kit" },
+};
+
+const ITEM_HINTS: Record<Exclude<DeliveryItem, "medkit">, { ru: string; en: string }> = {
+  icedCoffee: { ru: "Можно метнуть во врага в радиусе 3: −2 HP без ответного удара.", en: "Throw it at an enemy within 3 tiles: −2 HP, no counterattack." },
+  usb: { ru: "Подкинь во вражескую компанию в радиусе 3: доход −50% на 3 хода.", en: "Slip it into an enemy company within 3 tiles: income −50% for 3 turns." },
+  capacityCut: { ru: "Подкинь во вражескую компанию в радиусе 3: вместимость −1 на 3 хода.", en: "Slip it into an enemy company within 3 tiles: capacity −1 for 3 turns." },
+};
+
+const ORDER_ERRORS: Record<"faction" | "locked" | "pending" | "holding" | "tokens", { ru: string; en: string }> = {
+  faction: { ru: "Курьеров заказывают только Лоргошки — и только в свой ход.", en: "Only Lorgoshki order couriers, and only on their turn." },
+  locked: { ru: "Этот заказ откроется веткой «Доставка».", en: "This order is unlocked by the Delivery branch." },
+  pending: { ru: "Курьер уже в пути к этому юниту: один заказ за раз.", en: "A courier is already on its way to this unit: one order at a time." },
+  holding: { ru: "Руки заняты: сначала используй то, что уже привезли.", en: "Hands are full: use what was already delivered first." },
+  tokens: { ru: "Не хватает токенов на заказ.", en: "Not enough tokens for the order." },
+};
+
+const COURIER_FAIL_JOKES: { ru: string; en: string }[] = [
+  { ru: "Курьер ушёл в стартап.", en: "The courier left for a startup." },
+  { ru: "Статус заказа: «Передан в службу доставки». Навсегда.", en: "Order status: \"Handed to the carrier.\" Forever." },
+  { ru: "Курьер не нашёл подъезд и сдался.", en: "The courier couldn't find the entrance and gave up." },
+];
 
 const VIRUS_FOUND_JOKES: { ru: string; en: string }[] = [
   { ru: "Подозрительный файл в общей папке.", en: "A suspicious file in the shared folder." },

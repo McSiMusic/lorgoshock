@@ -1,17 +1,22 @@
 import { createSession, emptyEvents, type EngineEvents, type EngineOptions, type EngineSession, type PlayCommand } from "./engine";
-import { UNIT_BY_TIER, UNIT_DEFINITIONS, type Cable, type Faction, type GameState, type Unit } from "./model";
+import { DELIVERY_ITEMS, UNIT_BY_TIER, UNIT_DEFINITIONS, type Base, type Cable, type DeliveryItem, type Faction, type GameState, type Unit } from "./model";
 import {
   availableTechnologyLevels, canAttack, canEnter, canHarvest, canInfect, canMoveTo, canPromote, canReboot, canSecurityCheck,
   cityCapacity, cityOccupancy, damage, gridDistance, hireCost, incomeForRank, isExplored, isUnitUnlocked, isUnitVisibleTo,
-  movementRange, resourceCost, shortestPath, virusWarning, xpToPromote,
+  canOrder, movementRange, resourceCost, roversNear, shortestPath, throwTargets, virusWarning, xpToPromote,
 } from "./rules";
 import { researchCost } from "./technologies";
 
 /**
  * Research ladder per faction: the lowest level first, ties in this order.
- * Lorgoshki: Networking (grades) and the security team; Robots: Construction (grades) and StarLinkedIn (viruses).
+ * Lorgoshki: Networking (grades), Delivery and the security team; Robots: Construction (grades) and StarLinkedIn (viruses).
  */
-const RESEARCH_BRANCHES: Record<Faction, number[]> = { lorgoshki: [0, 2], robots: [0, 1] };
+const RESEARCH_BRANCHES: Record<Faction, number[]> = { lorgoshki: [0, 1, 2], robots: [0, 1] };
+/** At most this many rovers at once (and one per three seen enemy units). */
+const MAX_ROVERS = 2;
+/** Courier orders per turn and the tokens the AI keeps after an order. */
+const MAX_ORDERS = 2;
+const ORDER_RESERVE = 2;
 /** At most this many viruses at once (and one per two known enemy cables). */
 const MAX_VIRUSES = 2;
 /** Tokens the AI keeps after researching. */
@@ -101,7 +106,11 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
     const viruses = game.units.filter((unit) => unit.faction === bot && unit.kind === "virus").length;
     const wantVirus = available.includes("virus") && targetCables().length > 0
       && viruses < Math.min(MAX_VIRUSES, Math.ceil(targetCables().length / 2));
-    const kind = wantVirus ? "virus" : available.filter((candidate) => candidate !== "virus").at(-1);
+    const seenEnemies = game.units.filter((unit) => unit.faction !== bot && isUnitVisibleTo(game, bot, unit)).length;
+    const rovers = game.units.filter((unit) => unit.faction === bot && unit.kind === "rover").length;
+    // Rovers ruin Lorgoshki deliveries: worth having once the enemy is in sight.
+    const wantRover = available.includes("rover") && seenEnemies > 0 && rovers < Math.min(MAX_ROVERS, Math.ceil(seenEnemies / 3));
+    const kind = wantVirus ? "virus" : wantRover ? "rover" : available.filter((candidate) => candidate !== "virus" && candidate !== "rover").at(-1);
     if (kind) exec({ type: "HIRE", baseId: base.id, kind });
   }
   // Surplus tokens go into technologies: the lowest level of the faction's ladder first.
@@ -112,6 +121,7 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
 
   for (const virus of game.units.filter((unit) => unit.faction === bot && unit.kind === "virus")) playVirus(virus);
   if (game.status !== "running") return { commands, rejected };
+  if (bot === "lorgoshki") orderDeliveries();
 
   // Own infected cables: the nearest free unit goes to reboot each of them.
   const rebooters = new Map<string, Array<{ x: number; y: number }>>();
@@ -123,6 +133,15 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
       .sort((a, b) => a.distance - b.distance)[0];
     if (nearest && cells.length && nearest.distance <= 6) rebooters.set(nearest.unit.id, cells);
   }
+  // Own companies with a USB stick or capacity cut: the nearest free unit steps onto the company to reboot it.
+  for (const base of game.bases.filter((entry) => entry.owner === bot && (entry.usb || entry.capacityCut))) {
+    if (game.units.some((unit) => unit.faction === bot && unit.x === base.x && unit.y === base.y)) continue;
+    const nearest = game.units
+      .filter((unit) => unit.faction === bot && unit.kind !== "virus" && !rebooters.has(unit.id))
+      .map((unit) => ({ unit, distance: gridDistance(unit, base) }))
+      .sort((a, b) => a.distance - b.distance)[0];
+    if (nearest && nearest.distance <= 4) rebooters.set(nearest.unit.id, [{ x: base.x, y: base.y }]);
+  }
   let securityChecked = false;
 
   const enemyUnits = game.units.filter((unit) => unit.faction !== bot && isUnitVisibleTo(game, bot, unit));
@@ -133,6 +152,8 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
     const spotted = enemyUnits.find((enemy) => enemy.kind === "virus" && game.units.includes(enemy) && canAttack(game, unit, enemy));
     if (spotted && exec({ type: "ATTACK", unitId: unit.id, x: spotted.x, y: spotted.y })) continue;
     if (canReboot(game, unit) && exec({ type: "REBOOT", unitId: unit.id })) continue;
+    // A delivered USB stick or capacity cut goes into the best company in range right away.
+    if (unit.item && unit.item !== "icedCoffee" && throwAt(unit)) continue;
     if (!securityChecked && canSecurityCheck(game, unit) && virusWarning(game, unit) && !unit.moved
       && exec({ type: "SECURITY_CHECK", unitId: unit.id })) {
       securityChecked = true;
@@ -151,6 +172,9 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
       && !baseAt(unit.x, unit.y)?.capture && !game.coffeeBreaks.some((visit) => visit.unitId === unit.id)
       && !game.coinVisits.some((visit) => visit.unitId === unit.id) && exec({ type: "HEAL", unitId: unit.id })) continue;
 
+    // Iced coffee: thrown when it finishes someone off, or when nobody is in melee reach.
+    if (unit.item === "icedCoffee" && !unit.attacked && throwTargets(game, unit).length
+      && (!enemies.length || throwTargets(game, unit).some((cell) => (seenUnitAt(cell.x, cell.y)?.hp ?? 99) <= 2)) && throwAt(unit)) continue;
     if (!unit.attacked && enemies[0]) {
       const { enemy, dealt } = enemies[0];
       const surviving = enemy.hp > dealt;
@@ -189,6 +213,8 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
             // Security warning: a virus sits within 3 tiles, most likely on one of our cables — step there to bump into it.
             + (ownCable && virusWarning(game, unit) ? 6 : 0)
             + (tile.poi && !tile.poiClaimed ? 7 : 0)
+            // Rover: a wall that ruins deliveries — stand where many enemies are within 2 tiles.
+            + (unit.kind === "rover" ? enemyUnits.filter((enemy) => game.units.includes(enemy) && gridDistance(enemy, tile) <= 2).length * 5 : 0)
             + (revealsUnknown(tile) ? 4 : 0)
             - distanceToBase * 1.8
             - (enemies.some(({ enemy }) => gridDistance(enemy, tile) <= 1) ? 8 : 0);
@@ -201,6 +227,7 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
         exec({ type: "MOVE", unitId: unit.id, x: choice.tile.x, y: choice.tile.y });
       }
     }
+    if (game.units.includes(unit) && unit.moved && !unit.attacked && game.status === "running" && unit.item && throwTargets(game, unit).length) throwAt(unit);
     if (game.units.includes(unit) && unit.moved && !unit.attacked && game.status === "running") {
       const enemy = game.units
         .filter((candidate) => canAttack(game, unit, candidate))
@@ -210,6 +237,43 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
     if (game.units.includes(unit) && game.status === "running" && canPromote(game, unit)) exec({ type: "PROMOTE", unitId: unit.id });
   }
   return { commands, rejected };
+
+  /** Throws the held item at its best target in range: coffee at the weakest enemy, a USB stick / capacity cut at the best company. */
+  function throwAt(unit: Unit): boolean {
+    const cells = throwTargets(game, unit);
+    if (!cells.length || !unit.item) return false;
+    const item = unit.item;
+    const value = (cell: { x: number; y: number }): number => {
+      if (item === "icedCoffee") return -(seenUnitAt(cell.x, cell.y)?.hp ?? 99);
+      const base = baseAt(cell.x, cell.y)!;
+      if (item === "usb") return (base.usb ? -10 : 0) + incomeForRank(base.rank);
+      return (base.capacityCut ? -10 : 0) + (cityOccupancy(game, base) >= cityCapacity(base) ? 5 : 0) + base.rank;
+    };
+    const target = [...cells].sort((a, b) => value(b) - value(a))[0];
+    return exec({ type: "THROW", unitId: unit.id, x: target.x, y: target.y });
+  }
+
+  /** Lorgoshki courier orders: med kits for the wounded at the front, sabotage near enemy companies, coffee near enemies. */
+  function orderDeliveries(): void {
+    let orders = 0;
+    const seenEnemies = game.units.filter((unit) => unit.faction !== bot && isUnitVisibleTo(game, bot, unit));
+    const enemyBases = game.bases.filter((base) => base.owner !== null && base.owner !== bot && known(base));
+    const affordable = (item: DeliveryItem) => game.tokens[bot] - DELIVERY_ITEMS[item].cost >= ORDER_RESERVE;
+    for (const unit of game.units.filter((candidate) => candidate.faction === bot && candidate.kind !== "virus")) {
+      if (orders >= MAX_ORDERS || game.status !== "running") return;
+      // A known rover within 2 tiles would just take the order.
+      if (roversNear(game, bot, unit, bot).length) continue;
+      const enemyNear = seenEnemies.some((enemy) => gridDistance(enemy, unit) <= 4);
+      const cityNear = (pick: (base: Base) => boolean) => enemyBases.some((base) => gridDistance(base, unit) <= 4 && pick(base));
+      const wanted: DeliveryItem | undefined =
+        unit.hp <= UNIT_DEFINITIONS[unit.kind].maxHp / 2 && enemyNear ? "medkit"
+          // A full company hurts most from a capacity cut (no more hiring); otherwise a USB stick halves the income.
+          : cityNear((base) => !base.capacityCut && cityOccupancy(game, base) >= cityCapacity(base)) && canOrder(game, unit, "capacityCut") ? "capacityCut"
+            : cityNear((base) => !base.usb) && canOrder(game, unit, "usb") ? "usb"
+              : enemyNear ? "icedCoffee" : undefined;
+      if (wanted && canOrder(game, unit, wanted) && affordable(wanted) && exec({ type: "ORDER", unitId: unit.id, item: wanted })) orders += 1;
+    }
+  }
 
   /** Enemy cables the AI knows of (at least one explored tile) that are not infected yet. */
   function targetCables(): Cable[] {

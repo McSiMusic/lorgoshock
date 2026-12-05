@@ -1,0 +1,50 @@
+{
+  "name": "stage-4",
+  "description": "Courier deliveries and rovers: robot rover unit, Lorgoshki courier on an e-scooter (male and female), item icons (USB stick, capacity cut memo, med kit, parcel in transit).",
+  "style": "Isometric game sprite, 2:1 isometric view, camera about 30 degrees from above, 3/4 angle, light from top-left, soft shadow to bottom-right. Grounded stylized illustration, muted palette, worn textures, slight grime. No chibi, no big eyes, no glossy cartoon faces. Readable bold silhouette at small size. Single subject, centered, nothing cropped. Solid flat pure magenta background (#FF00FF) filling the whole image, no gradient, no floor, no scenery, no text, no frame. Do not use magenta or pink-purple tones anywhere on the subject.",
+  "lorgo": "humanoid with pink skin (warm salmon pink, not magenta) and soft head crests/tendrils instead of hair, slightly enlarged head (about 1/4 of body height) with a shorter torso and legs, normal-sized eyes, not chibi",
+  "items": [
+    {
+      "id": "robot-rover",
+      "file": "units/mobile-robot-rover.png",
+      "kind": "unit",
+      "prompt": "A heavy six-wheeled industrial robot rover, a squat armored tank-like delivery-blocking robot the size of a small car scaled to a person: thick scratched olive-grey armor plates, a rotating amber warning beacon on top, a front bulldozer plow, a small scanner mast with a red sensor light, chunky rubber wheels with mud. Reads as a tough slow wall on wheels. No face, no eyes."
+    },
+    {
+      "id": "lorgo-courier-man",
+      "file": "units/mobile-lorgo-courier-man.png",
+      "kind": "unit",
+      "prompt": "A delivery courier riding a compact electric kick scooter, humanoid with pink skin (warm salmon pink, not magenta) and soft head crests/tendrils instead of hair, slightly enlarged head (about 1/4 of body height) with a shorter torso and legs, normal-sized eyes, not chibi, male, standing on the scooter deck in 3/4 view with both hands on the handlebar, wearing a teal rain jacket, cargo pants and sneakers, a big boxy insulated delivery backpack in bright orange on the back, a small paper bag hanging from the handlebar. Tired but determined. The whole scooter is visible, wheels on the ground."
+    },
+    {
+      "id": "lorgo-courier-woman",
+      "file": "units/mobile-lorgo-courier-woman.png",
+      "kind": "unit",
+      "prompt": "A delivery courier riding a compact electric kick scooter, humanoid with pink skin (warm salmon pink, not magenta) and soft head crests/tendrils instead of hair, slightly enlarged head (about 1/4 of body height) with a shorter torso and legs, normal-sized eyes, not chibi, female, standing on the scooter deck in 3/4 view with both hands on the handlebar, wearing a teal rain jacket, cargo pants and sneakers, a big boxy insulated delivery backpack in bright orange on the back, a small paper bag hanging from the handlebar. Tired but determined. The whole scooter is visible, wheels on the ground."
+    },
+    {
+      "id": "icon-usb",
+      "file": "world/icon-usb.png",
+      "kind": "icon",
+      "prompt": "Game UI badge icon: a sturdy round badge in dark graphite with an acid-green border, showing a bold white USB flash drive with a small green bug symbol on its body. Flat-shaded with slight bevel, thick dark outline, very high contrast, readable at 32 pixels, no text."
+    },
+    {
+      "id": "icon-capacity-cut",
+      "file": "world/icon-capacity-cut.png",
+      "kind": "icon",
+      "prompt": "Game UI badge icon: a sturdy round badge in warm orange with a thick dark outline, showing a bold white office chair with a red diagonal strike-through line. Flat-shaded with slight bevel, very high contrast, readable at 32 pixels, no text."
+    },
+    {
+      "id": "icon-medkit",
+      "file": "world/icon-medkit.png",
+      "kind": "icon",
+      "prompt": "Game UI badge icon: a sturdy round badge in fresh green with a thick dark outline, showing a bold white first-aid kit box with a red cross. Flat-shaded with slight bevel, very high contrast, readable at 32 pixels, no text."
+    },
+    {
+      "id": "icon-courier",
+      "file": "world/icon-courier.png",
+      "kind": "icon",
+      "prompt": "Game UI badge icon: a sturdy round badge in deep teal with a thick dark outline, showing a bold cardboard delivery parcel with motion speed lines behind it. Flat-shaded with slight bevel, very high contrast, readable at 32 pixels, no text."
+    }
+  ]
+}

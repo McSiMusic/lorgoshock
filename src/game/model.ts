@@ -1,6 +1,6 @@
 export type Faction = "lorgoshki" | "robots";
 export type Terrain = "plain" | "forest" | "mountain" | "water";
-export type UnitKind = "junior" | "middle" | "senior" | "workerBot" | "workerBotV2" | "workerBotV3" | "virus";
+export type UnitKind = "junior" | "middle" | "senior" | "workerBot" | "workerBotV2" | "workerBotV3" | "virus" | "rover";
 export const MAP_SIZES = [8, 16, 24] as const;
 export const DEFAULT_MAP_SIZE = 8;
 export type Base = {
@@ -14,7 +14,36 @@ export type Base = {
   resourceRange: 3 | 5;
   capture?: { unitId: string; faction: Faction; readyTurn: number };
   captureResult?: { faction: Faction; turn: number };
+  /** Infected USB stick (Delivery 1): income −50% for `turnsLeft` more turns of the owner. */
+  usb?: CityEffect;
+  /** Capacity cut (Delivery 2): capacity −1 for `turnsLeft` more turns of the owner. */
+  capacityCut?: CityEffect;
 };
+
+/** A thrown delivery effect on a company: who threw it and how many of the owner's turns it still lasts. */
+export type CityEffect = { faction: Faction; turnsLeft: number };
+
+/** Items a courier brings (Lorgoshki orders). The medkit is used on arrival; the others are thrown. */
+export type DeliveryItem = "icedCoffee" | "usb" | "capacityCut" | "medkit";
+export type ThrowableItem = Exclude<DeliveryItem, "medkit">;
+
+/** A courier order on its way: it arrives at the start of the orderer's turn `arriveTurn`. */
+export type Delivery = { id: number; unitId: string; item: DeliveryItem; cost: number; arriveTurn: number };
+
+export const DELIVERY_ITEMS: Record<DeliveryItem, { cost: number; unlockTech: { branch: number; level: number } | null }> = {
+  icedCoffee: { cost: 3, unlockTech: null },
+  usb: { cost: 5, unlockTech: { branch: 1, level: 1 } },
+  capacityCut: { cost: 5, unlockTech: { branch: 1, level: 2 } },
+  medkit: { cost: 4, unlockTech: { branch: 1, level: 3 } },
+};
+export const DELIVERY_ORDER: DeliveryItem[] = ["icedCoffee", "usb", "capacityCut", "medkit"];
+/** Turns a thrown USB stick or capacity cut lasts (draft). */
+export const CITY_EFFECT_TURNS = 3;
+/** Throw range and iced-coffee damage (draft). */
+export const THROW_RANGE = 3;
+export const COFFEE_THROW_DAMAGE = 2;
+/** A rover within this distance of the recipient ruins the delivery. */
+export const ROVER_RADIUS = 2;
 
 export type Unit = Identity & {
   id: string;
@@ -32,6 +61,8 @@ export type Unit = Identity & {
   coffeeMovementBoost?: boolean;
   /** A virus spotted by the enemy stays visible until it leaves its tile. */
   revealed?: true;
+  /** A delivered item to throw (Lorgoshki): iced coffee, USB stick or capacity cut. */
+  item?: ThrowableItem;
 };
 
 /**
@@ -53,7 +84,12 @@ export type CombatEvent = {
   counterattack: boolean;
   lethal: boolean;
   advance: boolean;
+  /** A thrown item instead of a melee strike (no lunge, the item flies to the target). */
+  item?: "icedCoffee";
 };
+
+/** A courier visit for the UI: it shows up at `from` next to the recipient, hands over the item (or fails) and leaves. */
+export type CourierEvent = { id: number; unitId: string; from: { x: number; y: number }; to: { x: number; y: number }; item: DeliveryItem; failed: boolean };
 
 export type Tile = {
   x: number;
@@ -102,6 +138,8 @@ export type GameState = {
   coffeeBreaks: PoiVisit[];
   coinVisits: PoiVisit[];
   cables: Cable[];
+  deliveries: Delivery[];
+  nextDeliveryId: number;
   pendingProgress?: PendingProgress[];
   /** The bot's own exploration map, one "0"/"1" per tile (row-major). The player's map is `tile.explored`. */
   botExplored?: string;
@@ -131,12 +169,13 @@ export const UNIT_DEFINITIONS: Record<UnitKind, UnitDefinition> = {
   workerBotV2: { name: "Рабочий робот v2", emoji: "🤖", cost: 5, maxHp: 11, attack: 3.5, defense: 2.5, move: 1, range: 1, unlockTech: { branch: 0, level: 2 } },
   workerBotV3: { name: "Рабочий робот v3", emoji: "🤖", cost: 8, maxHp: 14, attack: 4.5, defense: 3, move: 1, range: 1, unlockTech: { branch: 0, level: 3 } },
   virus: { name: "Вирус", emoji: "🦠", cost: 6, maxHp: 1, attack: 0, defense: 0, move: 2, range: 1, unlockTech: { branch: 1, level: 1 } },
+  rover: { name: "Ровер", emoji: "🛞", cost: 5, maxHp: 14, attack: 1, defense: 3, move: 1, range: 1, unlockTech: null },
 };
 
 /** Units each faction can have, in hiring-menu order. */
 export const UNIT_BY_TIER: Record<Faction, UnitKind[]> = {
   lorgoshki: ["junior", "middle", "senior"],
-  robots: ["workerBot", "workerBotV2", "workerBotV3", "virus"],
+  robots: ["workerBot", "workerBotV2", "workerBotV3", "rover", "virus"],
 };
 
 /** English unit names for the log (UNIT_DEFINITIONS keeps the Russian names). */
@@ -148,6 +187,7 @@ export const UNIT_NAMES_EN: Record<UnitKind, string> = {
   workerBotV2: "Worker bot v2",
   workerBotV3: "Worker bot v3",
   virus: "Virus",
+  rover: "Rover",
 };
 
 /** Grade lines: a unit with enough experience is promoted to the next kind in its line. */
@@ -183,5 +223,7 @@ export type GameCommand =
   | { type: "INFECT"; unitId: string }
   | { type: "REBOOT"; unitId: string }
   | { type: "SECURITY_CHECK"; unitId: string }
+  | { type: "ORDER"; unitId: string; item: DeliveryItem }
+  | { type: "THROW"; unitId: string; x: number; y: number }
   | { type: "END_TURN" };
 import type { Identity, LocalizedName } from "./names";

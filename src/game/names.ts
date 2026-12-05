@@ -11,14 +11,15 @@ const female = [
   ["Mia", "Мия"], ["Miroslava", "Мирослава"], ["Agatha", "Агата"], ["Aurora", "Аврора"],
   ["Athena", "Афина"], ["Zlata", "Злата"], ["Adele", "Адель"], ["Yesenia", "Есения"],
 ];
+// Parody names only: no direct names of characters from existing franchises.
 const robots = [
-  ["WALL-E", "ВАЛЛ-И"], ["Terminator", "Терминатор"], ["SKYNET", "СКАЙНЕТ"],
-  ["R2-D2", "R2-D2"], ["C-3PO", "C-3PO"], ["RoboCop", "Робокоп"],
-  ["Bender", "Бендер"], ["Data", "Дейта"], ["Optimus", "Оптимус"], ["T-800", "Т-800"],
+  ["MALL-E", "МОЛЛ-И"], ["Teaminator", "Тиминатор"], ["SKILLNET", "СКИЛЛНЕТ"],
+  ["HR-D2", "HR-D2"], ["CEO-3PO", "СЕО-3ПО"], ["RoboCoach", "Робокоуч"],
+  ["Blender", "Блендер"], ["Big Data", "Биг Дата"], ["Optimizus", "Оптимизус"], ["KPI-800", "KPI-800"],
 ];
 const cities: Record<Faction | "neutral", string[][]> = {
   lorgoshki: [["Kookle", "Кукл"], ["Pomazon", "Помазон"], ["Microloft", "Микролофт"], ["Yahuu", "Яхуу"], ["Facebuk", "Фейсбук"], ["Nettflix", "Нетфликс"], ["Appple", "Апппл"], ["Samsong", "Самсонг"]],
-  robots: [["Skynet LLC", "Скайнет ООО"], ["ByteDance of Doom", "Байтданс Судьбы"], ["RoboCorp", "Робокорп"], ["CyberDyne", "Кибердайн"], ["Botflix", "Ботфликс"], ["MegaChip", "Мегачип"], ["NullSoft", "Нульсофт"], ["AutoLayoff", "Автосокращение"]],
+  robots: [["Layoffnet LLC", "Сокранет ООО"], ["ByteDoom", "Байтдум"], ["RoboCorp", "Робокорп"], ["CyberHire", "Киберхайр"], ["Botflix", "Ботфликс"], ["MegaChip", "Мегачип"], ["NullSoft", "Нульсофт"], ["AutoLayoff", "Автосокращение"]],
   neutral: [["Stealth Startup", "Стартап-невидимка"], ["Pitch Please", "Питч Пожалуйста"], ["Unicorn Pending", "Единорог в ожидании"], ["Open Space", "Опенспейс"], ["Cloud Nine", "Облако Девять"], ["No Meeting", "Без созвонов"]],
 };
 

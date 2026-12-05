@@ -1,11 +1,15 @@
 import {
+  DELIVERY_ITEMS,
   GRADE_LINE,
   MAP_SIZES,
+  ROVER_RADIUS,
+  THROW_RANGE,
   UNIT_BY_TIER,
   UNIT_DEFINITIONS,
   XP_TO_PROMOTE,
   type Base,
   type Cable,
+  type DeliveryItem,
   type Faction,
   type GameState,
   type Terrain,
@@ -119,8 +123,9 @@ export function movementRange(state: Pick<GameState, "turn">, unit: Unit): numbe
   return UNIT_DEFINITIONS[unit.kind].move * (unit.coffeeMovementBoost || unit.coffeeBoostTurn === state.turn ? 2 : 1);
 }
 
+/** Units a company can keep: level + 1, minus 1 while a capacity cut (Delivery 2) is active. */
 export function cityCapacity(base: Base): number {
-  return base.rank + 1;
+  return Math.max(0, base.rank + 1 - (base.capacityCut ? 1 : 0));
 }
 
 export function cityOccupancy(state: Pick<GameState, "units">, base: Base): number {
@@ -347,6 +352,7 @@ export function hasUnitAction(state: GameState, unit: Unit): boolean {
   if (state.status !== "running" || unit.faction !== state.playerFaction) return false;
   if (state.units.some((target) => canAttack(state, unit, target)) || canPromote(state, unit)) return true;
   if (canInfect(state, unit) || canReboot(state, unit) || canSecurityCheck(state, unit)) return true;
+  if (throwTargets(state, unit).length) return true;
   if (unit.moved || unit.attacked) return false;
   if (healingAmount(state, unit) > 0) return true;
   if (state.bases.some((base) => base.capture?.unitId === unit.id && base.capture.readyTurn <= state.turn)) return true;
@@ -506,6 +512,8 @@ export function createGame(seed: string, size: number, playerFaction: Faction): 
     coffeeBreaks: [],
     coinVisits: [],
     cables: [],
+    deliveries: [],
+    nextDeliveryId: 1,
     status: "running",
   };
   buildCables(state);
@@ -534,6 +542,9 @@ export function transferBase(state: GameState, base: Base, faction: Faction, uni
   if (oldOwner === null && faction === "lorgoshki" && state.tech.lorgoshki[0] >= 1) base.rank = Math.max(base.rank, 2);
   base.name = makeCityName(state.seed, `${base.id}:${state.turn}`, faction, state.bases.filter((other) => other.id !== base.id).map((other) => other.name));
   base.progress = 0;
+  // Thrown effects belong to the company's former owner's troubles.
+  delete base.usb;
+  delete base.capacityCut;
   // Both networks change: the old owner loses the cables to this city (and their income cut), the new one gains fresh ones.
   buildCables(state);
   if (faction === state.playerFaction || state.tiles[base.y * state.size + base.x]?.visible) {
@@ -614,9 +625,12 @@ export function cableCut(state: Pick<GameState, "tech">, infector: Faction): num
   return state.tech[infector][STARLINKEDIN_BRANCH] >= 2 ? 0.75 : 0.5;
 }
 
-/** A city's income cut: the strongest of its infected cables (cuts do not add up). */
+/** Income cut of a thrown USB stick (Delivery 1). */
+export const USB_CUT = 0.5;
+
+/** A city's income cut: the strongest of its infected cables and a USB stick (cuts do not add up). */
 export function incomeCut(state: Pick<GameState, "cables" | "tech">, base: Base): number {
-  let cut = 0;
+  let cut = base.usb ? USB_CUT : 0;
   for (const cable of state.cables) {
     if (cable.infected && cable.faction === base.owner && cable.baseIds.includes(base.id)) cut = Math.max(cut, cableCut(state, cable.infected.faction));
   }
@@ -668,10 +682,61 @@ export function canInfect(state: GameState, unit: Unit): boolean {
 
 export function canReboot(state: GameState, unit: Unit): boolean {
   return state.status === "running" && unit.kind !== "virus" && unit.faction === state.activeFaction && !unit.attacked
-    && cablesAt(state, unit).some((cable) => cable.faction === unit.faction && cable.infected);
+    && (cablesAt(state, unit).some((cable) => cable.faction === unit.faction && cable.infected) || Boolean(sabotagedCityAt(state, unit)));
+}
+
+/** The unit's own company under its feet if it carries a USB stick or capacity cut (REBOOT clears them). */
+export function sabotagedCityAt(state: Pick<GameState, "bases">, unit: Unit): Base | undefined {
+  return state.bases.find((base) => base.x === unit.x && base.y === unit.y && base.owner === unit.faction && (base.usb || base.capacityCut));
 }
 
 export function canSecurityCheck(state: GameState, unit: Unit): boolean {
   return state.status === "running" && unit.faction === state.activeFaction && !unit.attacked
     && securityLevel(state, unit.faction) >= 3;
+}
+
+// ---------------------------------------------------------------------------
+// Courier deliveries and rovers (stage 4)
+
+export function isDeliveryUnlocked(state: Pick<GameState, "tech">, item: DeliveryItem): boolean {
+  const unlock = DELIVERY_ITEMS[item].unlockTech;
+  return !unlock || state.tech.lorgoshki[unlock.branch] >= unlock.level;
+}
+
+/** Why a unit cannot order an item right now, or null if it can (Lorgoshki only; costs tokens, not an action). */
+export function orderBlocker(state: GameState, unit: Unit, item: DeliveryItem): "faction" | "locked" | "pending" | "holding" | "tokens" | null {
+  if (state.status !== "running" || unit.faction !== "lorgoshki" || unit.faction !== state.activeFaction) return "faction";
+  if (!isDeliveryUnlocked(state, item)) return "locked";
+  if (state.deliveries.some((entry) => entry.unitId === unit.id)) return "pending";
+  if (item !== "medkit" && unit.item) return "holding";
+  if (state.tokens.lorgoshki < DELIVERY_ITEMS[item].cost) return "tokens";
+  return null;
+}
+
+export function canOrder(state: GameState, unit: Unit, item: DeliveryItem): boolean {
+  return orderBlocker(state, unit, item) === null;
+}
+
+/** Rovers of the side opposing `faction` within ROVER_RADIUS of a tile (`seenBy` limits it to rovers that side sees). */
+export function roversNear(state: GameState, faction: Faction, at: { x: number; y: number }, seenBy?: Faction): Unit[] {
+  return state.units.filter((unit) => unit.kind === "rover" && unit.faction !== faction && gridDistance(unit, at) <= ROVER_RADIUS
+    && (!seenBy || isUnitVisibleTo(state, seenBy, unit)));
+}
+
+/** Tiles where a thrown item can land: a visible enemy unit (iced coffee) or an explored enemy company (USB / capacity cut). */
+export function canThrowAt(state: GameState, unit: Unit, at: { x: number; y: number }): boolean {
+  if (state.status !== "running" || !unit.item || unit.attacked || unit.faction !== state.activeFaction) return false;
+  if (gridDistance(unit, at) > THROW_RANGE || gridDistance(unit, at) === 0) return false;
+  if (unit.item === "icedCoffee") {
+    return state.units.some((target) => target.x === at.x && target.y === at.y && target.faction !== unit.faction
+      && isUnitVisibleTo(state, unit.faction, target));
+  }
+  return state.bases.some((base) => base.x === at.x && base.y === at.y && base.owner !== null && base.owner !== unit.faction
+    && isExplored(state, unit.faction, base));
+}
+
+export function throwTargets(state: GameState, unit: Unit): Array<{ x: number; y: number }> {
+  if (!unit.item || unit.attacked) return [];
+  const candidates = unit.item === "icedCoffee" ? state.units : state.bases;
+  return candidates.filter((target) => canThrowAt(state, unit, target)).map(({ x, y }) => ({ x, y }));
 }

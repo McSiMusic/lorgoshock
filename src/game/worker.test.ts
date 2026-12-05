@@ -695,8 +695,8 @@ describe("game worker commands", () => {
     expect(worker.send({ type: "RESEARCH", branch: 0 }).type).toBe("STATE");
     expect(worker.send({ type: "RESEARCH", branch: 0 }).type).toBe("STATE");
     expect(worker.send({ type: "RESEARCH", branch: 0 }).type).toBe("ERROR");
-    // Delivery is not implemented yet; the security team (branch 2) is.
-    expect(worker.send({ type: "RESEARCH", branch: 1 }).type).toBe("ERROR");
+    // Delivery (branch 1) and the security team (branch 2) are implemented.
+    expect(worker.send({ type: "RESEARCH", branch: 1 }).type).toBe("STATE");
     expect(worker.send({ type: "RESEARCH", branch: 2 }).type).toBe("STATE");
     const base = game.bases.find((city) => city.owner === null)!;
     const unit = game.units[0];

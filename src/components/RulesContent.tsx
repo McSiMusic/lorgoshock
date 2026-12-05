@@ -11,7 +11,7 @@ const CONTENT = {
     title: "Win the talent war.",
     intro: "Build a thriving company, explore the map, and outplay the rival corporation. Every turn is a chance to grow, recruit, or make a bold move.",
     mapSizes: "MAP SIZES · 8×8 · 16×16 · 24×24",
-    roadmap: "Coming next: couriers and a “Sell yourself” mini-game. Not in the game yet — the roadmap is still in a sync meeting.",
+    roadmap: "Coming next: a support chatbot, the framework of the week and a “Sell yourself” mini-game. Not in the game yet — the roadmap is still in a sync meeting.",
     roadmapLink: "Spec (in Russian)",
     goal: "Your objective",
     goalText: "Take over every rival company. If the opponent loses its last company, the game is yours. Neutral startups are useful stepping stones, but not required for victory.",
@@ -44,12 +44,19 @@ const CONTENT = {
     battleText: "Units can move and attack once per turn. Attacking first ends that unit’s movement; moving first still allows one attack. Healing, collecting coins, choosing a coffee bonus, and taking over a company use the unit’s action. Damage depends on the attacker's attack and the defender's defense, both scaled by remaining health; forests, mountains and your own company reduce damage by 25%. A surviving defender in range strikes back.",
     fogText: "Units reveal nearby tiles; mountains extend a unit’s sight. Explored areas remain known, but only nearby areas stay visible. The rival AI plays by the same fog: it only knows what it has explored.",
     tech: "Research and adapt",
-    techText: "Research costs 5, 10, then 15 tokens per branch level. Lorgoshki Networking: neutral companies are taken over at level 2, then Mid-level and Senior hiring. Robot Construction: +1 defense (IP68), then Worker bot v2 and v3. Robot StarLinkedIn: virus hiring with a 50% income cut, then 75%, then 2 damage per turn to enemies on infected cables. Lorgoshki Security: a “!” when a virus is within 3 tiles, then the distance to the nearest one, then a security check. Other branches are visible in the tree but not available yet.",
+    techText: "Research costs 5, 10, then 15 tokens per branch level. Lorgoshki Networking: neutral companies are taken over at level 2, then Mid-level and Senior hiring. Robot Construction: +1 defense (IP68), then Worker bot v2 and v3. Robot StarLinkedIn: virus hiring with a 50% income cut, then 75%, then 2 damage per turn to enemies on infected cables. Lorgoshki Security: a “!” when a virus is within 3 tiles, then the distance to the nearest one, then a security check. Lorgoshki Delivery: couriers can bring a USB stick, then a capacity cut, then a med kit. Robot Social media is visible in the tree but not available yet.",
     sabotage: "Cables and viruses",
     cables: "Cables",
     cablesText: "Each side's cities are linked by the shortest land cables around mountains (N−1 for N cities). Your cables are always visible; enemy ones on explored tiles. An infected cable cuts the income of the cities at its ends by 50% (75% with StarLinkedIn 2); several infected cables don't stack.",
     virus: "Robot virus",
     virusText: "Invisible to the enemy outside its own city; can't attack or enter other companies. Ends its move on an enemy cable, waits a turn, then Infect — and again if the cable gets rebooted while it stays. Your own hidden virus is drawn translucent. Anyone who walks into it stops one tile short and exposes it; an exposed virus hides again only after it moves. It can also take coffee (no XP) and blet-coins.",
+    delivery: "Couriers and rovers",
+    order: "Order a courier",
+    orderText: "Couriers aren't hired — Lorgoshki order them for a unit, for tokens, without spending its action. The parcel arrives at the start of your next turn: iced coffee (3), USB stick (5, Delivery 1), capacity cut (5, Delivery 2) or med kit (4, Delivery 3 — heals half of max HP on arrival). One order per unit; it holds one item to throw. Tip not included.",
+    throwItem: "Throw it",
+    throwText: "Throwing works like an attack: up to 3 tiles, after moving, spends the action. Iced coffee deals 2 damage to a visible enemy, no counterattack. A USB stick cuts a rival company's income by 50% (doesn't stack with a cable), a capacity cut takes 1 off its capacity — both for 3 of its turns. The owner can stand on the company and press Reboot to clear them early; a takeover clears them too.",
+    rover: "Robot rover",
+    roverText: "A slow armored robot (5 tokens, 14 HP, attack 1, defense 3), hired right away. Any Lorgoshki delivery whose recipient is within 2 tiles of a rover is ruined, and the tokens burn — even if the rover is out of sight. Known rover zones turn red while you order.",
     security: "Fixing it",
     securityText: "Stand on your infected cable and press Reboot — have you tried turning it off and on again? Works after moving, spends the action. Lorgoshki Security warns about viruses nearby, then shows the distance, and its check exposes viruses within 3 tiles.",
     extras: "Small stops, big advantages",
@@ -67,7 +74,7 @@ const CONTENT = {
     title: "Выиграй битву за таланты.",
     intro: "Развивай успешные компании, исследуй карту и переиграй корпорацию-соперника. Каждый ход — шанс вырасти, нанять команду или рискнуть.",
     mapSizes: "РАЗМЕРЫ КАРТЫ · 8×8 · 16×16 · 24×24",
-    roadmap: "Дальше в планах: курьеры и мини-игра «Продай себя». В игре этого пока нет — роадмап ещё на созвоне.",
+    roadmap: "Дальше в планах: чат-бот поддержки, фреймворк недели и мини-игра «Продай себя». В игре этого пока нет — роадмап ещё на созвоне.",
     roadmapLink: "Спецификация",
     goal: "Твоя цель",
     goalText: "Захвати все компании соперника. Если у врага не осталось компаний — ты победил. Свободные стартапы помогают расти, но для победы захватывать их необязательно.",
@@ -100,12 +107,19 @@ const CONTENT = {
     battleText: "Юнит может переместиться и атаковать по одному разу за ход. Атака до движения лишает его перемещения; после движения он всё ещё может атаковать. Лечение, сбор монет, кофе-бонус и захват компании расходуют действие. Урон зависит от атаки нападающего и защиты цели, обе пропорциональны оставшемуся здоровью; лес, горы и своя компания снижают урон на 25%. Выживший защитник в радиусе бьёт в ответ.",
     fogText: "Юниты открывают местность рядом с собой; с горы обзор увеличивается. Исследованные области остаются известными, но видны только клетки рядом с твоими силами. ИИ соперника играет в том же тумане: он знает только то, что сам разведал.",
     tech: "Исследуй и адаптируйся",
-    techText: "Исследования стоят 5, 10 и 15 токенов за уровни ветки. Нетворкинг Лоргошек: нейтральные компании достаются на 2-м уровне, затем найм Мидла и Сеньора. Конструкция Роботов: +1 к защите (IP68), затем роботы v2 и v3. StarLinkedIn Роботов: найм вируса и урезание дохода на 50%, затем 75%, затем 2 урона за ход врагам на заражённых кабелях. Служба безопасности Лоргошек: «!» при вирусе в радиусе 3, затем расстояние до ближайшего, затем проверка безопасности. Остальные ветки видны в дереве, но пока недоступны.",
+    techText: "Исследования стоят 5, 10 и 15 токенов за уровни ветки. Нетворкинг Лоргошек: нейтральные компании достаются на 2-м уровне, затем найм Мидла и Сеньора. Конструкция Роботов: +1 к защите (IP68), затем роботы v2 и v3. StarLinkedIn Роботов: найм вируса и урезание дохода на 50%, затем 75%, затем 2 урона за ход врагам на заражённых кабелях. Служба безопасности Лоргошек: «!» при вирусе в радиусе 3, затем расстояние до ближайшего, затем проверка безопасности. Доставка Лоргошек: курьер может привезти флешку, затем «оптимизацию» вместимости, затем аптечку. Соцсети Роботов видны в дереве, но пока недоступны.",
     sabotage: "Кабели и вирусы",
     cables: "Кабели",
     cablesText: "Города одной стороны связаны кратчайшими сухопутными кабелями в обход гор (N−1 на N городов). Свои кабели видны всегда, вражеские — на исследованных клетках. Заражённый кабель урезает доход городов на его концах на 50% (75% со StarLinkedIn 2); несколько заражений не складываются.",
     virus: "Вирус Роботов",
     virusText: "Невидим для противника вне своего города, не атакует и не заходит в чужие компании. Заканчивает ход на вражеском кабеле, ждёт ход и нажимает «Заразить» — и снова, если кабель перезагрузили, а вирус остался на месте. Своего скрытого вируса ты видишь полупрозрачным. Кто наступит на вирус, останавливается за клетку до него и обнаруживает его; обнаруженный вирус прячется снова, только сдвинувшись с места. Ещё берёт кофе (кроме опыта) и blet-коины.",
+    delivery: "Курьеры и роверы",
+    order: "Заказ курьера",
+    orderText: "Курьеров не нанимают: Лоргошки заказывают их для юнита за токены, действие при этом не тратится. Посылка приходит в начале следующего хода: айс-кофе (3), флешка (5, Доставка 1), «оптимизация» вместимости (5, Доставка 2) или аптечка (4, Доставка 3 — сразу лечит половину макс. HP). Один заказ на юнита; в руках — один предмет для броска. Чаевые не включены.",
+    throwItem: "Бросок",
+    throwText: "Бросок — как атака: до 3 клеток, можно после движения, тратит действие. Айс-кофе наносит 2 урона видимому врагу без ответного удара. Флешка урезает доход вражеской компании на 50% (с кабелем не складывается), «оптимизация» снижает её вместимость на 1 — оба на 3 её хода. Владелец может встать на компанию и нажать «Перезагрузить», чтобы снять их раньше; захват тоже снимает эффекты.",
+    rover: "Ровер Роботов",
+    roverText: "Медленный бронированный робот (5 токенов, 14 HP, атака 1, защита 3), нанимается сразу. Доставка Лоргошек, чей получатель в радиусе 2 от ровера, срывается, а токены сгорают — даже если ровера не видно. Известные зоны роверов краснеют, пока открыт заказ.",
     security: "Как чинить",
     securityText: "Встань на свой заражённый кабель и нажми «Перезагрузить» — пробовали выключить и включить? Можно после движения, тратит действие. Служба безопасности Лоргошек предупреждает о вирусе рядом, затем показывает расстояние, а её проверка обнаруживает вирусы в радиусе 3.",
     extras: "Остановки с бонусом",
@@ -200,6 +214,13 @@ export default function RulesContent({ language, assetPrefix = "./", onClose }: 
         <div className="rules-extra"><strong>{content.cables}</strong><p>{content.cablesText}</p></div>
         <div className="rules-extra"><strong>{content.virus}</strong><p>{content.virusText}</p></div>
         <div className="rules-extra"><strong>{content.security}</strong><p>{content.securityText}</p></div>
+      </section>
+
+      <section className="rules-section">
+        <div className="rules-section-heading"><span>10</span><div><h2>{content.delivery}</h2></div></div>
+        <div className="rules-extra"><strong>{content.order}</strong><p>{content.orderText}</p></div>
+        <div className="rules-extra"><strong>{content.throwItem}</strong><p>{content.throwText}</p></div>
+        <div className="rules-extra"><strong>{content.rover}</strong><p>{content.roverText}</p></div>
       </section>
       <footer className="rules-cta">
         <span>{content.close}</span>

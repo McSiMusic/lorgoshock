@@ -1,9 +1,9 @@
-import { GRADE_LINE, UNIT_BY_TIER, UNIT_DEFINITIONS, type Faction, type UnitKind } from "./model";
+import { DELIVERY_ORDER, GRADE_LINE, UNIT_BY_TIER, UNIT_DEFINITIONS, type DeliveryItem, type Faction, type UnitKind } from "./model";
 import { availableTechnologyLevels } from "./rules";
 import { SNAPSHOT_TURNS, type GameResult } from "./sim";
 
 const FACTIONS: Faction[] = ["lorgoshki", "robots"];
-const TRACKED_ACTIONS = ["HARVEST", "HIRE", "CAPTURE", "HEAL", "COFFEE", "COLLECT_COINS", "RESEARCH", "PROMOTE", "BUILD_BRIDGE", "EXPAND_HARVEST_RANGE", "INFECT", "REBOOT", "SECURITY_CHECK"] as const;
+const TRACKED_ACTIONS = ["HARVEST", "HIRE", "CAPTURE", "HEAL", "COFFEE", "COLLECT_COINS", "RESEARCH", "PROMOTE", "BUILD_BRIDGE", "EXPAND_HARVEST_RANGE", "INFECT", "REBOOT", "SECURITY_CHECK", "ORDER", "THROW"] as const;
 export const THRESHOLDS = { winrateMin: 45, winrateMax: 55, drawsMax: 5, usageMin: 20 } as const;
 /** Balance checks (winrate, draws, usage) are informational until stage 7; only invariants and rejected commands gate. */
 const INFORMATIONAL = " (informational until stage 7)";
@@ -36,6 +36,7 @@ export type BalanceSummary = {
   killsByKind: Partial<Record<UnitKind, number>>;
   /** Share of the side's income lost to infected cables (%), infections and spotted viruses per game. */
   sabotage: { incomeLost: Record<Faction, number>; infectionsPerGame: number; rebootsPerGame: number; revealedPerGame: number };
+  deliveries?: { orderedPerGame: Partial<Record<DeliveryItem, number>>; failedShare: number; throwsPerGame: number };
   rejected: number;
   violations: string[];
   ms: number;
@@ -125,6 +126,12 @@ export function summarize(results: GameResult[], params: Record<string, unknown>
       rebootsPerGame: average(results.map((result) => (result.actions.robots.REBOOT ?? 0) + (result.actions.lorgoshki.REBOOT ?? 0))),
       revealedPerGame: average(results.map((result) => result.sabotage?.virusesRevealed ?? 0)),
     },
+    deliveries: {
+      orderedPerGame: Object.fromEntries(DELIVERY_ORDER.map((item) => [item, average(results.map((result) => result.deliveries?.ordered[item] ?? 0))])),
+      failedShare: percent(results.reduce((sum, result) => sum + (result.deliveries?.failed ?? 0), 0),
+        results.reduce((sum, result) => sum + (result.deliveries?.failed ?? 0) + (result.deliveries?.delivered ?? 0), 0)),
+      throwsPerGame: average(results.map((result) => result.actions.lorgoshki.THROW ?? 0)),
+    },
     rejected: results.reduce((sum, result) => sum + result.rejected, 0),
     violations: results.flatMap((result) => result.violations),
     ms: Math.round(results.reduce((sum, result) => sum + result.ms, 0)),
@@ -206,8 +213,12 @@ export function renderMarkdown(summary: BalanceSummary, previous?: BalanceSummar
   push("", "Technologies (only implemented levels): " + Object.entries(summary.techUsage).map(([tech, value]) => `${tech} — ${value}%`).join("; ") + ".");
 
   push("", "## Cables and viruses", "",
-    `Income lost to infected cables: Lorgoshki ${summary.sabotage?.incomeLost.lorgoshki ?? 0}%, Robots ${summary.sabotage?.incomeLost.robots ?? 0}%.`,
+    `Income lost to sabotage (infected cables, USB sticks): Lorgoshki ${summary.sabotage?.incomeLost.lorgoshki ?? 0}%, Robots ${summary.sabotage?.incomeLost.robots ?? 0}%.`,
     `Per game: infections ${summary.sabotage?.infectionsPerGame ?? 0}, reboots ${summary.sabotage?.rebootsPerGame ?? 0}, viruses spotted ${summary.sabotage?.revealedPerGame ?? 0}.`);
+
+  push("", "## Courier deliveries", "",
+    `Orders per game: ${DELIVERY_ORDER.map((item) => `${item} ${summary.deliveries?.orderedPerGame[item] ?? 0}`).join(", ")}.`,
+    `Ruined by rovers: ${summary.deliveries?.failedShare ?? 0}% of arrivals. Throws per game: ${summary.deliveries?.throwsPerGame ?? 0}.`);
 
   push("", "## AI strategies", "", "n/a — strategies arrive in stage 6 (see the `lorgoshock-enemy-ai` skill).");
 

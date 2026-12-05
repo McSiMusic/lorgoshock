@@ -6,10 +6,16 @@ import { OutlineFilter } from "pixi-filters";
 import { createIsometricGrid, fleePosition, initialMapZoom, screenToTile, tileCenter } from "../game/isometric";
 import { buildingKind, buildingLayout } from "../game/buildings";
 import { BOT_FOCUS_DURATION, COMBAT_DURATION, FOG_REVEAL_DURATION, INCOME_DURATION, RESOURCE_ARRIVAL, RESOURCE_DURATION, TRANSFORMATION_DURATION, advancePosition, fogRevealAlpha, incomeCoinAmount, incomeCoinCount, incomeCoinProgress, resourceStarProgress, transformationFrame } from "../game/animation";
-import { UNIT_DEFINITIONS, type Base, type CombatEvent, type GameState, type IncomeEvent, type MovementEvent, type ResourceEvent, type Terrain, type Unit, type UnitKind } from "../game/model";
+import { ROVER_RADIUS, UNIT_DEFINITIONS, type Base, type CombatEvent, type CourierEvent, type DeliveryItem, type GameState, type IncomeEvent, type MovementEvent, type ResourceEvent, type Terrain, type Unit, type UnitKind } from "../game/model";
 import { canAttack, canInfect, isStealthed, canMoveTo, canPromote, canReboot, cityCapacity, cityOccupancy, damage, gridDistance, hasCover, hasUnitAction, isExplored, isUnitVisibleTo, nearestVirusDistance, nextGrade, resourceCity, virusWarning } from "../game/rules";
 import { territoryEdges } from "../game/territory";
 import { UNIT_ART_FILES, unitArtKey } from "../game/unitArt";
+
+/** Extra highlights driven by the panels: rover zones while ordering, targets while throwing. */
+export type MapOverlay = { roverZones?: boolean; throwTargets?: Array<{ x: number; y: number }> };
+
+const COURIER_DURATION = 1500;
+type ActiveCourier = { event: CourierEvent; started: number };
 
 type Props = {
   game: GameState;
@@ -34,6 +40,9 @@ type Props = {
   onPromote: (unitId: string) => void;
   /** Tapping the infect / reboot icon above a unit. */
   onUnitAction: (unitId: string, action: "INFECT" | "REBOOT") => void;
+  courierEvents: CourierEvent[];
+  /** Courier order preview (known rover zones) and throw targeting. */
+  overlay: MapOverlay;
 };
 
 const PROMOTE_ICONS: Partial<Record<UnitKind, "promoteMiddle" | "promoteSenior" | "promoteBotV2" | "promoteBotV3">> = {
@@ -152,6 +161,13 @@ const ART_FILES = {
     iconInfect: "world/icon-infect.png",
     iconReboot: "world/icon-reboot.png",
     iconVirusWarning: "world/icon-virus-warning.png",
+    // Stage 4: courier deliveries.
+    courierMan: "units/mobile-lorgo-courier-man.png",
+    courierWoman: "units/mobile-lorgo-courier-woman.png",
+    itemUsb: "world/icon-usb.png",
+    itemCapacityCut: "world/icon-capacity-cut.png",
+    itemMedkit: "world/icon-medkit.png",
+    iconCourier: "world/icon-courier.png",
   },
 } as const;
 
@@ -569,7 +585,8 @@ function drawCombat(
   progress: number,
 ): void {
   const { attacker, defender } = event;
-  const melee = gridDistance(attacker, defender) === 1;
+  // A thrown iced coffee flies even at point-blank range.
+  const melee = gridDistance(attacker, defender) === 1 && !event.item;
   if (event.lethal) {
     if (attacker.faction === "lorgoshki" && !melee && progress < 0.68) {
       const from = unitPlacement(grid, game, attacker);
@@ -717,6 +734,8 @@ function drawLatest(
   wallet = { x: app.screen.width, y: 0 },
   fogReveals: Map<number, number> = new Map(),
   floatingIcons: FloatingIcon[] = [],
+  couriers: ActiveCourier[] = [],
+  overlay: MapOverlay = {},
 ): void {
   root.removeChildren().forEach((child) => child.destroy({ children: true }));
   floatingIcons.length = 0;
@@ -747,7 +766,8 @@ function drawLatest(
   }
   const playerUnit = game.units.find((unit) => unit.id === selectedUnitId && unit.faction === game.playerFaction);
   if (selected) {
-    const canMove = !city && playerUnit && !playerUnit.moved && !playerUnit.attacked;
+    // While aiming a throw, only the throw targets are lit.
+    const canMove = !city && playerUnit && !playerUnit.moved && !playerUnit.attacked && !overlay.throwTargets?.length;
     if (canMove) {
       for (const tile of game.tiles) {
         if (!canMoveTo(game, playerUnit, tile)) continue;
@@ -764,6 +784,26 @@ function drawLatest(
     const marker = new Graphics();
     marker.poly(diamond(center.x, center.y, grid.tileWidth * 0.94, grid.tileHeight * 0.94))
       .stroke({ color: 0xffffff, alpha: 0.94, width: 2 / zoom });
+    root.addChild(marker);
+  }
+  // Courier order preview: tiles within 2 of a rover the player can see (a delivery there is ruined).
+  if (overlay.roverZones) {
+    const rovers = game.units.filter((unit) => unit.kind === "rover" && unit.faction !== game.playerFaction && isUnitVisibleTo(game, game.playerFaction, unit));
+    const zone = new Graphics();
+    for (const tile of game.tiles) {
+      if (!rovers.some((rover) => gridDistance(rover, tile) <= ROVER_RADIUS)) continue;
+      const { x, y } = tileCenter(grid, tile.x, tile.y);
+      polygon(zone, diamond(x, y, grid.tileWidth * 0.9, grid.tileHeight * 0.9), 0xff2a3a, 0.5);
+      zone.poly(diamond(x, y, grid.tileWidth * 0.9, grid.tileHeight * 0.9)).stroke({ color: 0xff8a8a, width: 1.5 / zoom, alpha: 0.9 });
+    }
+    root.addChild(zone);
+  }
+  for (const cell of overlay.throwTargets ?? []) {
+    const { x, y } = tileCenter(grid, cell.x, cell.y);
+    const marker = new Graphics();
+    // Full-tile diamond: its corners stay visible around a company building or a unit standing on the target.
+    polygon(marker, diamond(x, y, grid.tileWidth * 0.96, grid.tileHeight * 0.96), 0xff9a1f, 0.42);
+    marker.poly(diamond(x, y, grid.tileWidth * 0.96, grid.tileHeight * 0.96)).stroke({ color: 0xffd28a, width: 3 / zoom, alpha: 1 });
     root.addChild(marker);
   }
 
@@ -837,6 +877,30 @@ function drawLatest(
     icon.filters = [outline()];
     floatingIcons.push({ sprite: icon, y: frame.y, phase: (unit.x * 7 + unit.y * 13) * 0.17, amplitude: 3 / zoom });
   }
+  // Courier: the item a unit holds, or a parcel on its way (own units only).
+  for (const unit of game.units) {
+    if (unit.faction !== game.playerFaction) continue;
+    const pending = game.deliveries.some((entry) => entry.unitId === unit.id);
+    if (!unit.item && !pending) continue;
+    const { x, y, size, tileHeight } = unitPlacement(grid, game, unit, animatedPositions.get(unit.id));
+    const iconSize = Math.max(10, size * 0.4);
+    const texture = unit.item ? art[ITEM_ICONS[unit.item]] : art.iconCourier;
+    const icon = addWorldSprite(root, texture, x - size * 0.38, y - tileHeight * 0.9, iconSize, iconSize);
+    if (pending && !unit.item) icon.alpha = 0.75;
+  }
+  // Thrown effects on companies: a USB stick and/or a capacity cut over the building.
+  for (const base of game.bases) {
+    if (!base.usb && !base.capacityCut) continue;
+    if (!revealMap && base.owner !== game.playerFaction && !game.tiles[base.y * game.size + base.x]?.explored) continue;
+    const { x, y } = tileCenter(grid, base.x, base.y);
+    const iconSize = Math.max(12, grid.tileWidth * 0.5);
+    const effects = [base.usb && art.itemUsb, base.capacityCut && art.itemCapacityCut].filter((texture): texture is Texture => Boolean(texture));
+    effects.forEach((texture, index) => {
+      const iconX = x + grid.tileWidth * 0.55 + index * iconSize * 0.9, iconY = y - grid.tileHeight * 0.4;
+      const icon = addWorldSprite(root, texture, iconX, iconY, iconSize, iconSize);
+      floatingIcons.push({ sprite: icon, y: iconY, phase: (base.x * 11 + base.y * 5 + index) * 0.3, amplitude: 2 / zoom });
+    });
+  }
   // Security team: "!" over a unit with a virus within 3 tiles (level 1); the exact distance from level 2.
   for (const unit of game.units) {
     if (unit.faction !== game.playerFaction) continue;
@@ -899,9 +963,47 @@ function drawLatest(
   }
   for (const resource of activeResources) drawResourceEffect(root, grid, game, art, resource, performance.now(), zoom);
   for (const income of activeIncome) drawIncomeEffect(root, grid, income, wallet, performance.now(), zoom);
+  for (const courier of couriers) drawCourier(root, grid, game, art, courier, performance.now());
 }
 
-export default function MapView({ game, selected, selectedUnitId, selectedCityId, language, revealMap, combatEvents, resourceEvents, incomeEvents, movementEvents, focusTarget, onFocusArrived, onIncomeArrived, onResourceArrived, onAnimationsFinished, onTileClick, onSelectCoffee, onCapture, onCollectCoins, onPromote, onUnitAction }: Props) {
+const ITEM_ICONS: Record<DeliveryItem, "icedLatte" | "itemUsb" | "itemCapacityCut" | "itemMedkit"> = {
+  icedCoffee: "icedLatte", usb: "itemUsb", capacityCut: "itemCapacityCut", medkit: "itemMedkit",
+};
+
+/** A courier shows up next to the recipient, the parcel arcs over to it (or a red cross if a rover took it), and it leaves. */
+function drawCourier(root: Container, grid: ReturnType<typeof createIsometricGrid>, game: GameState, art: GameArt, active: ActiveCourier, now: number): void {
+  const progress = Math.min(1, (now - active.started) / COURIER_DURATION);
+  const { event } = active;
+  const from = tileCenter(grid, event.from.x, event.from.y);
+  const to = tileCenter(grid, event.to.x, event.to.y);
+  // Couriers are men and women in turn (by event id: deterministic, no Math.random).
+  const courier = new Sprite(event.id % 2 === 0 ? art.courierWoman : art.courierMan);
+  courier.anchor.set(0.5, 0.92);
+  courier.position.set(from.x, from.y + grid.tileHeight * 0.2);
+  fitSprite(courier, grid.tileWidth * 0.9, grid.tileHeight * 2.2);
+  courier.alpha = progress < 0.2 ? progress / 0.2 : progress > 0.8 ? (1 - progress) / 0.2 : 1;
+  root.addChild(courier);
+  const size = Math.max(10, grid.tileWidth * 0.45);
+  if (event.failed) {
+    if (progress > 0.25) {
+      const cross = new Text({ text: "✕", style: { fontFamily: "Arial", fontWeight: "700", fontSize: size, fill: 0xff4d4d, stroke: { color: 0x2a0d0d, width: 3 } } });
+      cross.anchor.set(0.5);
+      cross.position.set(from.x, from.y - grid.tileHeight * 2.4);
+      cross.alpha = courier.alpha;
+      root.addChild(cross);
+    }
+    return;
+  }
+  if (progress < 0.25 || progress > 0.75) return;
+  const travel = (progress - 0.25) / 0.5;
+  const parcel = new Sprite(art[ITEM_ICONS[event.item]]);
+  parcel.anchor.set(0.5);
+  parcel.position.set(from.x + (to.x - from.x) * travel, from.y + (to.y - from.y) * travel - grid.tileHeight * 1.2 - Math.sin(travel * Math.PI) * grid.tileHeight);
+  fitSprite(parcel, size, size);
+  root.addChild(parcel);
+}
+
+export default function MapView({ game, selected, selectedUnitId, selectedCityId, language, revealMap, combatEvents, resourceEvents, incomeEvents, movementEvents, courierEvents, overlay, focusTarget, onFocusArrived, onIncomeArrived, onResourceArrived, onAnimationsFinished, onTileClick, onSelectCoffee, onCapture, onCollectCoins, onPromote, onUnitAction }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<Application | null>(null);
   const rootRef = useRef<Container | null>(null);
@@ -943,6 +1045,9 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
   const fogRevealsRef = useRef(new Map<number, number>());
   const previousExploredRef = useRef<Map<number, boolean> | null>(null);
   const floatingIconsRef = useRef<FloatingIcon[]>([]);
+  const activeCouriersRef = useRef<ActiveCourier[]>([]);
+  const lastCourierIdRef = useRef(0);
+  const overlayRef = useRef(overlay);
   const panRef = useRef({ x: 0, y: 0 });
   const cameraRef = useRef<{ id: number; from: { x: number; y: number }; to: { x: number; y: number }; started: number } | null>(null);
   const dragRef = useRef<{ pointerId: number; x: number; y: number; panX: number; panY: number; moved: boolean } | null>(null);
@@ -970,6 +1075,14 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
   useEffect(() => { promoteRef.current = onPromote; }, [onPromote]);
   useEffect(() => { unitActionRef.current = onUnitAction; }, [onUnitAction]);
   useEffect(() => { selectedRef.current = selected; }, [selected]);
+  useEffect(() => { overlayRef.current = overlay; }, [overlay]);
+  useEffect(() => {
+    const incoming = courierEvents.filter((event) => event.id > lastCourierIdRef.current);
+    if (incoming.length) {
+      activeCouriersRef.current.push(...incoming.map((event) => ({ event, started: performance.now() })));
+      lastCourierIdRef.current = incoming[incoming.length - 1].id;
+    }
+  }, [courierEvents]);
   useEffect(() => { selectedUnitIdRef.current = selectedUnitId; }, [selectedUnitId]);
   useEffect(() => { selectedCityIdRef.current = selectedCityId; }, [selectedCityId]);
   useEffect(() => { languageRef.current = language; }, [language]);
@@ -1104,7 +1217,7 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
       const currentWorld = worldRef.current;
       const currentApp = appRef.current;
       if (currentRoot && currentWorld && currentApp && artRef.current) {
-        drawLatest(currentRoot, currentWorld, currentApp, gameRef.current, selectedRef.current, selectedUnitIdRef.current, artRef.current, zoomRef.current, new Map(), panRef.current, undefined, selectedCityIdRef.current, languageRef.current, transformationsRef.current, revealMapRef.current, [], [], undefined, fogRevealsRef.current, floatingIconsRef.current);
+        drawLatest(currentRoot, currentWorld, currentApp, gameRef.current, selectedRef.current, selectedUnitIdRef.current, artRef.current, zoomRef.current, new Map(), panRef.current, undefined, selectedCityIdRef.current, languageRef.current, transformationsRef.current, revealMapRef.current, [], [], undefined, fogRevealsRef.current, floatingIconsRef.current, activeCouriersRef.current, overlayRef.current);
       }
     };
     drawRef.current = draw;
@@ -1446,8 +1559,8 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
     const world = worldRef.current;
     const app = appRef.current;
     if (!root || !world || !app) return;
-    if (!cameraRef.current && !animationsRef.current.size && !combatQueueRef.current.length && !activeCombatRef.current && !transformationsRef.current.size && !activeResourcesRef.current.length && !activeIncomeRef.current.length && !fogRevealsRef.current.size) {
-      if (artRef.current) drawLatest(root, world, app, game, selected, selectedUnitId, artRef.current, zoomRef.current, new Map(), panRef.current, undefined, selectedCityId, language, new Map(), revealMap, [], [], undefined, fogRevealsRef.current, floatingIconsRef.current);
+    if (!cameraRef.current && !animationsRef.current.size && !combatQueueRef.current.length && !activeCombatRef.current && !transformationsRef.current.size && !activeResourcesRef.current.length && !activeIncomeRef.current.length && !activeCouriersRef.current.length && !fogRevealsRef.current.size) {
+      if (artRef.current) drawLatest(root, world, app, game, selected, selectedUnitId, artRef.current, zoomRef.current, new Map(), panRef.current, undefined, selectedCityId, language, new Map(), revealMap, [], [], undefined, fogRevealsRef.current, floatingIconsRef.current, activeCouriersRef.current, overlayRef.current);
       if (game.status !== "running") animationsFinishedRef.current();
       return;
     }
@@ -1480,6 +1593,7 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
         }
       }
       activeIncomeRef.current = activeIncomeRef.current.filter((entry) => now - entry.started < INCOME_DURATION);
+      activeCouriersRef.current = activeCouriersRef.current.filter((entry) => now - entry.started < COURIER_DURATION);
       if (now - lastDraw < 33) return;
       lastDraw = now;
       for (const [id, transformation] of transformationsRef.current) {
@@ -1514,19 +1628,19 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
         x: ((walletRect.left + walletRect.width / 2 - hostRect.left) * app.screen.width / hostRect.width - app.screen.width / 2 - panRef.current.x) / zoomRef.current + app.screen.width / 2,
         y: ((walletRect.top + walletRect.height / 2 - hostRect.top) * app.screen.height / hostRect.height - app.screen.height / 2 - panRef.current.y) / zoomRef.current + app.screen.height / 2,
       } : { x: app.screen.width, y: 0 };
-      if (artRef.current) drawLatest(root, world, app, gameRef.current, selectedRef.current, selectedUnitIdRef.current, artRef.current, zoomRef.current, positions, panRef.current, combat, selectedCityIdRef.current, languageRef.current, transformationsRef.current, revealMapRef.current, activeResourcesRef.current, activeIncomeRef.current, wallet, fogRevealsRef.current, floatingIconsRef.current);
+      if (artRef.current) drawLatest(root, world, app, gameRef.current, selectedRef.current, selectedUnitIdRef.current, artRef.current, zoomRef.current, positions, panRef.current, combat, selectedCityIdRef.current, languageRef.current, transformationsRef.current, revealMapRef.current, activeResourcesRef.current, activeIncomeRef.current, wallet, fogRevealsRef.current, floatingIconsRef.current, activeCouriersRef.current, overlayRef.current);
       if (combat?.progress === 1) activeCombatRef.current = null;
       if (gameRef.current.status !== "running" && !animationsRef.current.size && !combatQueueRef.current.length && !activeCombatRef.current && !transformationsRef.current.size && !activeResourcesRef.current.length && !activeIncomeRef.current.length) {
         animationsFinishedRef.current();
       }
-      if (!cameraRef.current && !animationsRef.current.size && !combatQueueRef.current.length && !activeCombatRef.current && !transformationsRef.current.size && !activeResourcesRef.current.length && !activeIncomeRef.current.length && !fogRevealsRef.current.size) {
-        if (artRef.current) drawLatest(root, world, app, gameRef.current, selectedRef.current, selectedUnitIdRef.current, artRef.current, zoomRef.current, positions, panRef.current, undefined, selectedCityIdRef.current, languageRef.current, new Map(), revealMapRef.current, [], [], undefined, fogRevealsRef.current, floatingIconsRef.current);
+      if (!cameraRef.current && !animationsRef.current.size && !combatQueueRef.current.length && !activeCombatRef.current && !transformationsRef.current.size && !activeResourcesRef.current.length && !activeIncomeRef.current.length && !activeCouriersRef.current.length && !fogRevealsRef.current.size) {
+        if (artRef.current) drawLatest(root, world, app, gameRef.current, selectedRef.current, selectedUnitIdRef.current, artRef.current, zoomRef.current, positions, panRef.current, undefined, selectedCityIdRef.current, languageRef.current, new Map(), revealMapRef.current, [], [], undefined, fogRevealsRef.current, floatingIconsRef.current, activeCouriersRef.current, overlayRef.current);
         app.ticker.remove(tick);
       }
     };
     app.ticker.add(tick);
     return () => { if (appRef.current === app) app.ticker.remove(tick); };
-  }, [game, selected, selectedUnitId, selectedCityId, language, combatEvents, resourceEvents, incomeEvents, ready, revealMap, focusTarget]);
+  }, [game, selected, selectedUnitId, selectedCityId, language, combatEvents, resourceEvents, incomeEvents, courierEvents, overlay, ready, revealMap, focusTarget]);
 
   return <div className="map-canvas" ref={hostRef}>
     <div className="cloud-sky" aria-hidden="true">
