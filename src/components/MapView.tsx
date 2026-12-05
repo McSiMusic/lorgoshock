@@ -7,7 +7,7 @@ import { createIsometricGrid, fleePosition, initialMapZoom, screenToTile, tileCe
 import { buildingKind, buildingLayout } from "../game/buildings";
 import { BOT_FOCUS_DURATION, COMBAT_DURATION, FOG_REVEAL_DURATION, INCOME_DURATION, RESOURCE_ARRIVAL, RESOURCE_DURATION, TRANSFORMATION_DURATION, advancePosition, fogRevealAlpha, incomeCoinAmount, incomeCoinCount, incomeCoinProgress, resourceStarProgress, transformationFrame } from "../game/animation";
 import { UNIT_DEFINITIONS, type Base, type CombatEvent, type GameState, type IncomeEvent, type MovementEvent, type ResourceEvent, type Terrain, type Unit, type UnitKind } from "../game/model";
-import { canAttack, canMoveTo, canPromote, cityCapacity, cityOccupancy, damage, gridDistance, hasCover, hasUnitAction, nextGrade, resourceCity } from "../game/rules";
+import { canAttack, canInfect, isStealthed, canMoveTo, canPromote, canReboot, cityCapacity, cityOccupancy, damage, gridDistance, hasCover, hasUnitAction, isExplored, isUnitVisibleTo, nearestVirusDistance, nextGrade, resourceCity, virusWarning } from "../game/rules";
 import { territoryEdges } from "../game/territory";
 import { UNIT_ART_FILES, unitArtKey } from "../game/unitArt";
 
@@ -32,6 +32,8 @@ type Props = {
   onCapture: (baseId: string, unitId: string) => void;
   onCollectCoins: (unitId: string) => void;
   onPromote: (unitId: string) => void;
+  /** Tapping the infect / reboot icon above a unit. */
+  onUnitAction: (unitId: string, action: "INFECT" | "REBOOT") => void;
 };
 
 const PROMOTE_ICONS: Partial<Record<UnitKind, "promoteMiddle" | "promoteSenior" | "promoteBotV2" | "promoteBotV3">> = {
@@ -52,6 +54,50 @@ function promoteIconFrame(grid: ReturnType<typeof createIsometricGrid>, game: Ga
   const { x, y } = unitPlacement(grid, game, unit);
   const size = Math.max(16, grid.tileWidth * 0.9);
   return { x: x - grid.tileWidth * 0.42, y: y - grid.tileHeight * 2.3, width: size, height: size };
+}
+
+/** Player units with a ready cable action (infect / reboot): its icon sits right of the unit and is tappable. */
+function cableActionUnits(game: GameState): Array<{ unit: Unit; action: "INFECT" | "REBOOT" }> {
+  if (game.activeFaction !== game.playerFaction) return [];
+  return game.units.filter((unit) => unit.faction === game.playerFaction)
+    .flatMap((unit): Array<{ unit: Unit; action: "INFECT" | "REBOOT" }> => canInfect(game, unit) ? [{ unit, action: "INFECT" }] : canReboot(game, unit) ? [{ unit, action: "REBOOT" }] : []);
+}
+
+function cableActionFrame(grid: ReturnType<typeof createIsometricGrid>, game: GameState, unit: Unit): { x: number; y: number; width: number; height: number } {
+  const { x, y } = unitPlacement(grid, game, unit);
+  const size = Math.max(16, grid.tileWidth * 0.85);
+  return { x: x + grid.tileWidth * 0.42, y: y - grid.tileHeight * 2.3, width: size, height: size };
+}
+
+/**
+ * Cables: one straight PNG strip per segment between neighbouring tiles, rotated and stretched in screen space
+ * (the four isometric directions come from rotation). Drawn only where the player has explored both ends.
+ */
+function drawCables(root: Container, grid: ReturnType<typeof createIsometricGrid>, game: GameState, art: GameArt, revealMap: boolean): void {
+  for (const cable of game.cables) {
+    const ends = cable.baseIds.map((id) => game.bases.find((base) => base.id === id)).filter((base): base is Base => Boolean(base));
+    if (ends.length !== 2) continue;
+    const route = [ends[0], ...cable.cells, ends[1]];
+    const texture = cable.faction === "lorgoshki"
+      ? (cable.infected ? art.cableLorgoInfected : art.cableLorgo)
+      : (cable.infected ? art.cableRobotInfected : art.cableRobot);
+    for (let i = 1; i < route.length; i++) {
+      const from = route[i - 1], to = route[i];
+      const known = (cell: { x: number; y: number }) => revealMap || cable.faction === game.playerFaction || isExplored(game, game.playerFaction, cell);
+      if (!known(from) || !known(to)) continue;
+      const a = tileCenter(grid, from.x, from.y), b = tileCenter(grid, to.x, to.y);
+      const length = Math.hypot(b.x - a.x, b.y - a.y);
+      const strip = new Sprite(texture);
+      strip.anchor.set(0.5);
+      strip.position.set((a.x + b.x) / 2, (a.y + b.y) / 2);
+      strip.rotation = Math.atan2(b.y - a.y, b.x - a.x);
+      // A little overlap so the joints at tile centres do not show gaps.
+      strip.width = length * 1.08;
+      // The PNG is cropped to the cable body, so this is the cable's visible thickness.
+      strip.height = Math.max(4, grid.tileHeight * 0.6);
+      root.addChild(strip);
+    }
+  }
 }
 
 const ART_FILES = {
@@ -98,6 +144,14 @@ const ART_FILES = {
     promoteSenior: "world/promote-senior.png",
     promoteBotV2: "world/promote-bot-v2.png",
     promoteBotV3: "world/promote-bot-v3.png",
+    // Stage 3: cables (one straight segment per faction, normal and infected) and action icons.
+    cableLorgo: "world/cable-lorgo.png",
+    cableLorgoInfected: "world/cable-lorgo-infected.png",
+    cableRobot: "world/cable-robot.png",
+    cableRobotInfected: "world/cable-robot-infected.png",
+    iconInfect: "world/icon-infect.png",
+    iconReboot: "world/icon-reboot.png",
+    iconVirusWarning: "world/icon-virus-warning.png",
   },
 } as const;
 
@@ -375,7 +429,8 @@ function drawUnit(
   showShield = true,
 ): void {
   const tile = game.tiles[unit.y * game.size + unit.x];
-  if (!tile || (!forceVisible && !tile.explored && unit.faction !== game.playerFaction)) return;
+  // Enemy units on explored tiles, except a hidden virus (visible only in its own company or once spotted).
+  if (!tile || (!forceVisible && !isUnitVisibleTo(game, game.playerFaction, unit))) return;
 
   const { x, y, size, tileHeight: unitTileHeight } = unitPlacement(grid, game, unit, position);
   const character = new Sprite(getUnitTexture(art, unit));
@@ -385,6 +440,8 @@ function drawUnit(
   const canAct = unit.faction === game.playerFaction && hasUnitAction(game, unit);
   if (attackable) character.tint = 0xff5555;
   else if (unit.faction === game.playerFaction && !canAct) character.tint = 0x888888;
+  // Own unit the enemy cannot see (a hidden virus): drawn translucent so its status is clear.
+  if (unit.faction === game.playerFaction && isStealthed(game, unit)) character.alpha = 0.5;
 
   if (attackable) {
     const target = new Graphics();
@@ -450,6 +507,8 @@ function drawStaticWorld(
   const grid = createIsometricGrid(app.screen.width, app.screen.height, game.size);
   const tiles = [...game.tiles].sort((a, b) => a.x + a.y - b.x - b.y);
   tiles.forEach((tile, index) => drawTile(root, grid, game, tile, index, art, revealMap));
+  // Cables lie on the ground: under trees, bridges and other tile objects.
+  drawCables(root, grid, game, art, revealMap);
   tiles.forEach((tile, index) => drawTileDetails(root, grid, game, tile, index, art, revealMap));
 }
 
@@ -772,6 +831,28 @@ function drawLatest(
     icon.filters = [outline()];
     floatingIcons.push({ sprite: icon, y: frame.y, phase: (unit.x * 13 + unit.y * 7) * 0.21, amplitude: 3 / zoom });
   }
+  for (const { unit, action } of cableActionUnits(game)) {
+    const frame = cableActionFrame(grid, game, unit);
+    const icon = addWorldSprite(root, action === "INFECT" ? art.iconInfect : art.iconReboot, frame.x, frame.y, frame.width, frame.height);
+    icon.filters = [outline()];
+    floatingIcons.push({ sprite: icon, y: frame.y, phase: (unit.x * 7 + unit.y * 13) * 0.17, amplitude: 3 / zoom });
+  }
+  // Security team: "!" over a unit with a virus within 3 tiles (level 1); the exact distance from level 2.
+  for (const unit of game.units) {
+    if (unit.faction !== game.playerFaction) continue;
+    const distance = nearestVirusDistance(game, unit);
+    if (!virusWarning(game, unit) && distance === null) continue;
+    const { x, y, size, tileHeight } = unitPlacement(grid, game, unit, animatedPositions.get(unit.id));
+    const iconSize = Math.max(10, size * 0.42);
+    const iconX = x + size * 0.36, iconY = y - tileHeight * 1.55;
+    if (virusWarning(game, unit)) addWorldSprite(root, art.iconVirusWarning, iconX, iconY, iconSize, iconSize);
+    if (distance !== null) {
+      const label = new Text({ text: String(distance), style: { fontFamily: "monospace", fontWeight: "700", fontSize: Math.max(9, size * 0.32), fill: 0xfff3a0, stroke: { color: 0x111820, width: 3 } } });
+      label.anchor.set(0.5, 1);
+      label.position.set(iconX + iconSize * 0.55, iconY - iconSize * 0.55);
+      root.addChild(label);
+    }
+  }
   const selectedInCombat = combat && (selectedUnitId === combat.event.attacker.id || selectedUnitId === combat.event.defender.id);
   if (combat && !selectedInCombat) drawCombat(root, grid, game, art, combat.event, combat.progress);
   for (const base of game.bases) drawCaptureBadge(root, grid, game, base, art, revealMap, floatingIcons, zoom);
@@ -820,7 +901,7 @@ function drawLatest(
   for (const income of activeIncome) drawIncomeEffect(root, grid, income, wallet, performance.now(), zoom);
 }
 
-export default function MapView({ game, selected, selectedUnitId, selectedCityId, language, revealMap, combatEvents, resourceEvents, incomeEvents, movementEvents, focusTarget, onFocusArrived, onIncomeArrived, onResourceArrived, onAnimationsFinished, onTileClick, onSelectCoffee, onCapture, onCollectCoins, onPromote }: Props) {
+export default function MapView({ game, selected, selectedUnitId, selectedCityId, language, revealMap, combatEvents, resourceEvents, incomeEvents, movementEvents, focusTarget, onFocusArrived, onIncomeArrived, onResourceArrived, onAnimationsFinished, onTileClick, onSelectCoffee, onCapture, onCollectCoins, onPromote, onUnitAction }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<Application | null>(null);
   const rootRef = useRef<Container | null>(null);
@@ -834,6 +915,7 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
   const captureRef = useRef(onCapture);
   const collectCoinsRef = useRef(onCollectCoins);
   const promoteRef = useRef(onPromote);
+  const unitActionRef = useRef(onUnitAction);
   const selectedRef = useRef(selected);
   const selectedUnitIdRef = useRef(selectedUnitId);
   const selectedCityIdRef = useRef(selectedCityId);
@@ -886,6 +968,7 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
   useEffect(() => { captureRef.current = onCapture; }, [onCapture]);
   useEffect(() => { collectCoinsRef.current = onCollectCoins; }, [onCollectCoins]);
   useEffect(() => { promoteRef.current = onPromote; }, [onPromote]);
+  useEffect(() => { unitActionRef.current = onUnitAction; }, [onUnitAction]);
   useEffect(() => { selectedRef.current = selected; }, [selected]);
   useEffect(() => { selectedUnitIdRef.current = selectedUnitId; }, [selectedUnitId]);
   useEffect(() => { selectedCityIdRef.current = selectedCityId; }, [selectedCityId]);
@@ -1073,6 +1156,15 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
       });
       if (promotable) {
         promoteRef.current(promotable.id);
+        return;
+      }
+      const cableAction = cableActionUnits(currentGame).find(({ unit }) => {
+        const frame = cableActionFrame(grid, currentGame, unit);
+        return Math.abs(unscaledPoint.x - frame.x) <= frame.width * 0.6
+          && unscaledPoint.y >= frame.y - frame.height * 1.1 && unscaledPoint.y <= frame.y + frame.height * 0.1;
+      });
+      if (cableAction) {
+        unitActionRef.current(cableAction.unit.id, cableAction.action);
         return;
       }
       const coffee = currentGame.coffeeBreaks.find((entry) => {

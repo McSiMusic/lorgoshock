@@ -6,9 +6,14 @@ export type TechnologyBranch = { name: string; levels: [TechnologyLevel, Technol
 
 /** Implemented levels per branch. The tree shows the rest as "coming later". */
 export const IMPLEMENTED_TECHNOLOGY_LEVELS: Record<Faction, [number, number, number]> = {
-  lorgoshki: [3, 0, 0],
-  robots: [3, 0, 0],
+  lorgoshki: [3, 0, 3],
+  robots: [3, 3, 0],
 };
+
+/** Robots' cable sabotage branch (virus, income cut). */
+export const STARLINKEDIN_BRANCH = 1;
+/** Lorgoshki's security team branch (virus detection). */
+export const SECURITY_BRANCH = 2;
 
 /** Research cost of the next level: 5, 10, 15 tokens. */
 export function researchCost(currentLevel: number): number {
@@ -30,9 +35,9 @@ export const TECHNOLOGIES: Record<Language, Record<Faction, [TechnologyBranch, T
         { name: "Доставка хилок", detail: "Скоро: курьер привезёт аптечку прямо на передовую. Чаевые не включены." },
       ] },
       { name: "Служба безопасности", levels: [
-        { name: "Подозрительная активность", detail: "Скоро: юнит предупреждает, если в радиусе 3 есть вирус. Безопасник уже проверяет ваши флешки." },
-        { name: "Пеленгатор", detail: "Скоро: у каждого юнита видно точное расстояние до ближайшего вируса." },
-        { name: "Проверка безопасности", detail: "Скоро: юнит может показать вирусы в радиусе 3 до конца хода. Пароль «123456» больше не пройдёт." },
+        { name: "Подозрительная активность", detail: "Над юнитом появляется «!», если в радиусе 3 клеток есть вирус. Безопасник уже проверяет ваши флешки." },
+        { name: "Пеленгатор", detail: "Вместо «!» у юнита видно точное расстояние до ближайшего вируса (в клетках). Осталось сравнить показания и найти его." },
+        { name: "Проверка безопасности", detail: "Юнит тратит действие и раскрывает вирусы в радиусе 3: они видны, пока не сдвинутся. Пароль «123456» больше не пройдёт." },
       ] },
     ],
     robots: [
@@ -42,9 +47,9 @@ export const TECHNOLOGIES: Record<Language, Record<Faction, [TechnologyBranch, T
         { name: "Титановый экзоскелет", detail: "Корпус, который переживёт три реорганизации. Открывает найм рабочего робота v3." },
       ] },
       { name: "StarLinkedIn", levels: [
-        { name: "Кабельный саботаж", detail: "Скоро: найм вируса, заражённый кабель урезает доход связанных компаний на 50%. Пока робот только выразительно смотрит на роутер." },
-        { name: "Дальний доступ", detail: "Скоро: заражённый кабель урезает доход на 75%." },
-        { name: "Отключение инфраструктуры", detail: "Скоро: юниты противника на заражённых кабелях получают урон в начале хода роботов." },
+        { name: "Кабельный саботаж", detail: "Открывает найм вируса. Заражённый кабель урезает доход обеих связанных компаний на 50%. Have you tried turning it off and on again?" },
+        { name: "Дальний доступ", detail: "Заражённый кабель урезает доход связанных компаний на 75%. VPN больше не спасает." },
+        { name: "Отключение инфраструктуры", detail: "В начале хода роботов юниты противника на клетках заражённых кабелей получают 2 урона. Короткое замыкание — тоже обратная связь." },
       ] },
       { name: "Соцсети", levels: [
         { name: "Чат-бот поддержки", detail: "Скоро: «Ваш звонок очень важен для нас». Открывает чат-бота, который оглушает врагов." },
@@ -66,9 +71,9 @@ export const TECHNOLOGIES: Record<Language, Record<Faction, [TechnologyBranch, T
         { name: "First-aid delivery", detail: "Coming soon: a courier brings a med kit straight to the front line. Tip not included." },
       ] },
       { name: "Security team", levels: [
-        { name: "Suspicious activity", detail: "Coming soon: a unit warns you when a virus is within 3 tiles. Security is already checking your USB sticks." },
-        { name: "Direction finder", detail: "Coming soon: every unit shows the exact distance to the nearest virus." },
-        { name: "Security audit", detail: "Coming soon: a unit can reveal viruses within 3 tiles until the end of the turn. \"123456\" won't pass anymore." },
+        { name: "Suspicious activity", detail: "A \"!\" appears above a unit when a virus is within 3 tiles. Security is already checking your USB sticks." },
+        { name: "Direction finder", detail: "Instead of \"!\", each unit shows the exact distance to the nearest virus (in tiles). Now compare the readings and find it." },
+        { name: "Security audit", detail: "A unit spends its action to reveal viruses within 3 tiles: they stay visible until they move. \"123456\" won't pass anymore." },
       ] },
     ],
     robots: [
@@ -78,9 +83,9 @@ export const TECHNOLOGIES: Record<Language, Record<Faction, [TechnologyBranch, T
         { name: "Titanium exoskeleton", detail: "A shell that survives three reorgs. Unlocks hiring Worker bot v3." },
       ] },
       { name: "StarLinkedIn", levels: [
-        { name: "Cable sabotage", detail: "Coming soon: hire viruses; an infected cable cuts the income of linked companies by 50%. For now the robot just glares at the router." },
-        { name: "Remote access", detail: "Coming soon: an infected cable cuts income by 75%." },
-        { name: "Infrastructure blackout", detail: "Coming soon: rival units on infected cables take damage at the start of the robots' turn." },
+        { name: "Cable sabotage", detail: "Unlocks hiring viruses. An infected cable cuts the income of both linked companies by 50%. Have you tried turning it off and on again?" },
+        { name: "Remote access", detail: "An infected cable cuts the income of linked companies by 75%. The VPN won't save them." },
+        { name: "Infrastructure blackout", detail: "At the start of the robots' turn, rival units on infected cable tiles take 2 damage. A short circuit is feedback too." },
       ] },
       { name: "Social networks", levels: [
         { name: "Support chatbot", detail: "Coming soon: \"Your call is very important to us.\" Unlocks a chatbot that stuns enemies." },

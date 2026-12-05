@@ -8,12 +8,13 @@ import { dirname, join, resolve } from "node:path";
 import sharp, { type OverlayOptions } from "sharp";
 import { readGeminiKey } from "./gemini-key";
 
-type Item = { id: string; file: string; kind: "unit" | "icon"; prompt: string };
+/** unit: full-body sprite, feet at the bottom; icon: centred badge; strip: a straight horizontal segment (cables), edge to edge. */
+type Item = { id: string; file: string; kind: "unit" | "icon" | "strip"; prompt: string };
 type Batch = { name: string; style: string; lorgo: string; items: Item[] };
 
-const CANVAS = { unit: { width: 220, height: 340 }, icon: { width: 256, height: 256 } } as const;
-const ASPECT = { unit: "2:3", icon: "1:1" } as const;
-const MAX_BYTES = { unit: 150 * 1024, icon: 80 * 1024 } as const;
+const CANVAS = { unit: { width: 220, height: 340 }, icon: { width: 256, height: 256 }, strip: { width: 512, height: 64 } } as const;
+const ASPECT = { unit: "2:3", icon: "1:1", strip: "16:9" } as const;
+const MAX_BYTES = { unit: 150 * 1024, icon: 80 * 1024, strip: 60 * 1024 } as const;
 const PADDING = 4;
 const DEFAULT_MODEL = "gemini-nano-banana-2.1";
 
@@ -68,6 +69,14 @@ async function keyOut(image: Buffer): Promise<{ data: Buffer; width: number; hei
     const distance = Math.hypot(r - bg[0], g - bg[1], b - bg[2]);
     const alpha = distance <= inner ? 0 : distance >= outer ? 1 : (distance - inner) / (outer - inner);
     data[i + 3] = Math.round(data[i + 3] * alpha);
+    // A shadow drawn on the magenta background is darker magenta: turn it into a translucent black shadow.
+    // (The subject has no magenta by the prompt, so r ≈ b ≫ g means background.)
+    if (alpha > 0 && Math.abs(r - b) < 60 && Math.min(r, b) - g > 50) {
+      const darkness = 1 - Math.max(r, b) / Math.max(bg[0], bg[2], 1);
+      data[i] = 0; data[i + 1] = 0; data[i + 2] = 0;
+      data[i + 3] = Math.round(255 * Math.min(0.55, Math.max(0, darkness) * 0.9));
+      continue;
+    }
     // Despill: edge pixels tinted by the magenta background lose the excess red/blue over green.
     if (alpha < 1 && alpha > 0) {
       const spill = Math.min(r, b) - g;
@@ -169,14 +178,18 @@ async function finish(raw: Buffer, kind: Item["kind"]): Promise<Buffer> {
   const pixels = await keyOut(raw);
   const box = bounds(pixels);
   const canvas = CANVAS[kind];
+  // A strip runs edge to edge (segments are stretched between tile centres in the game); the rest keeps a padding.
+  const padX = kind === "strip" ? 0 : PADDING;
   const subject = await sharp(pixels.data, { raw: { width: pixels.width, height: pixels.height, channels: 4 } })
     .extract(box)
-    .resize({ width: canvas.width - PADDING * 2, height: canvas.height - PADDING * 2, fit: "inside", kernel: "lanczos3" })
+    .resize({ width: canvas.width - padX * 2, height: canvas.height - PADDING * 2, fit: "inside", kernel: "lanczos3" })
     .png()
     .toBuffer({ resolveWithObject: true });
-  const left = Math.round((canvas.width - subject.info.width) / 2);
-  const top = kind === "unit" ? canvas.height - PADDING - subject.info.height : Math.round((canvas.height - subject.info.height) / 2);
-  return sharp({ create: { ...canvas, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+  // A strip is cropped to the cable's own thickness: the game sets the thickness, transparent margins would only thin it.
+  const size = kind === "strip" ? { width: canvas.width, height: subject.info.height + PADDING * 2 } : canvas;
+  const left = Math.round((size.width - subject.info.width) / 2);
+  const top = kind === "unit" ? size.height - PADDING - subject.info.height : Math.round((size.height - subject.info.height) / 2);
+  return sharp({ create: { ...size, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
     .composite([{ input: subject.data, left, top }])
     .png({ compressionLevel: 9, palette: true, quality: 92, effort: 10 })
     .toBuffer();
@@ -189,12 +202,20 @@ async function sheet(entries: Array<{ label: string; png: Buffer; kind: Item["ki
   const rows = Math.ceil(entries.length / columns);
   const tile = await sharp(resolve("public/game-art/world/meadow-a.png")).resize({ width: 256 }).png().toBuffer();
   const layers: OverlayOptions[] = [];
+  const half = new Map<(typeof entries)[number], Buffer>();
+  for (const entry of entries) if (entry.kind === "strip") half.set(entry, await sharp(entry.png).resize({ width: 256 }).png().toBuffer());
   entries.forEach((entry, index) => {
     const x = (index % columns) * cell.width;
     const y = Math.floor(index / columns) * cell.height;
     const canvas = CANVAS[entry.kind];
     if (entry.kind === "unit") layers.push({ input: tile, left: x + 12, top: y + 280 });
-    layers.push({ input: entry.png, left: x + Math.round((cell.width - canvas.width) / 2), top: y + (entry.kind === "unit" ? 344 - canvas.height : 60) });
+    if (entry.kind === "strip") {
+      // Wider than a cell: preview at half size, over a meadow tile.
+      layers.push({ input: tile, left: x + 12, top: y + 120 });
+      layers.push({ input: half.get(entry)!, left: x + 12, top: y + 170 });
+    } else {
+      layers.push({ input: entry.png, left: x + Math.round((cell.width - canvas.width) / 2), top: y + (entry.kind === "unit" ? 344 - canvas.height : 60) });
+    }
     const label = Buffer.from(`<svg width="${cell.width}" height="24"><text x="8" y="17" font-family="monospace" font-size="14" fill="#fff">${entry.label}</text></svg>`);
     layers.push({ input: label, left: x, top: y + cell.height - 28 });
   });

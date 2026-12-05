@@ -1,14 +1,24 @@
 import type { Base, BotAction, CombatEvent, Faction, GameCommand, GameEvent, GameState, IncomeEvent, MovementEvent, ResourceEvent, Tile, Unit, UnitKind } from "./model";
 import { UNIT_BY_TIER, UNIT_DEFINITIONS, UNIT_NAMES_EN } from "./model";
 import { hash, makeIdentity } from "./names";
-import { TECHNOLOGIES, researchCost } from "./technologies";
+import { STARLINKEDIN_BRANCH, TECHNOLOGIES, researchCost } from "./technologies";
 import {
   attackRange,
   availableTechnologyLevels,
   bridgeAxis,
+  buildCables,
+  cableCut,
+  cablesAt,
   canAttack,
+  canEnter,
   canHarvest,
+  canInfect,
   canMoveTo,
+  canReboot,
+  canSecurityCheck,
+  cityIncome,
+  isUnitVisibleTo,
+  SECURITY_CHECK_RADIUS,
   cityCapacity,
   cityOccupancy,
   damage,
@@ -16,7 +26,6 @@ import {
   gridDistance,
   healingAmount,
   hireCost,
-  incomeForRank,
   isUnitUnlocked,
   nextGrade,
   xpToPromote,
@@ -155,6 +164,12 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
   }
 
   function claimPosition(unit: Unit): void {
+    if (unit.kind === "virus" && cablesAt(game, unit).some((cable) => cable.faction !== unit.faction && !cable.infected)) {
+      if (unit.faction === game.playerFaction) {
+        logEvent(game, `${unit.name.ru} подключается к вражескому кабелю: заразить можно на следующем ходу.`,
+          `${unit.name.en} taps into an enemy cable: it can infect it next turn.`);
+      }
+    }
     const base = baseAt(unit.x, unit.y);
     if (base && base.owner !== unit.faction) {
       base.capture = { unitId: unit.id, faction: unit.faction, readyTurn: game.turn + 1 };
@@ -248,27 +263,133 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
     const range = movementRange(game, unit);
     const path = shortestPath(game, unit, { x, y }, range);
     if (!path?.length) return false;
-    const destination = path[Math.min(path.length, range) - 1];
+    let steps = path.slice(0, range);
+    // A hidden enemy virus on the way stops the move in front of it and is revealed.
+    const blockedAt = steps.findIndex((step) => game.units.some((other) => other.x === step.x && other.y === step.y
+      && other.faction !== unit.faction && !isUnitVisibleTo(game, unit.faction, other)));
+    const blocker = blockedAt >= 0 ? game.units.find((other) => other.x === steps[blockedAt].x && other.y === steps[blockedAt].y) : undefined;
+    if (blocker) {
+      steps = steps.slice(0, blockedAt);
+      // Back off to the last tile where the unit may stand (other units can be passed through, not stood on).
+      while (steps.length && (unitAt(steps[steps.length - 1].x, steps[steps.length - 1].y) || !canEnter(game, unit, steps[steps.length - 1]))) steps.pop();
+      blocker.revealed = true;
+    }
     const from = { x: unit.x, y: unit.y };
     const originExplored = game.tiles[from.y * game.size + from.x]?.explored;
-    const oldBase = baseAt(unit.x, unit.y);
-    if (oldBase?.capture?.unitId === unit.id) delete oldBase.capture;
-    game.coffeeBreaks = game.coffeeBreaks.filter((coffee) => coffee.unitId !== unit.id);
-    game.coinVisits = game.coinVisits.filter((visit) => visit.unitId !== unit.id);
-    unit.x = destination.x;
-    unit.y = destination.y;
+    const visibleBefore = isUnitVisibleTo(game, game.playerFaction, unit);
+    if (steps.length) {
+      const destination = steps[steps.length - 1];
+      const oldBase = baseAt(unit.x, unit.y);
+      if (oldBase?.capture?.unitId === unit.id) delete oldBase.capture;
+      game.coffeeBreaks = game.coffeeBreaks.filter((coffee) => coffee.unitId !== unit.id);
+      game.coinVisits = game.coinVisits.filter((visit) => visit.unitId !== unit.id);
+      unit.x = destination.x;
+      unit.y = destination.y;
+      // A spotted virus hides again once it leaves its tile.
+      delete unit.revealed;
+    }
     unit.moved = true;
-    if (unit.faction === game.playerFaction || game.tiles[unit.y * game.size + unit.x]?.visible) {
+    const seen = isUnitVisibleTo(game, game.playerFaction, unit);
+    if (steps.length && (unit.faction === game.playerFaction || (seen && game.tiles[unit.y * game.size + unit.x]?.visible))) {
       logEvent(game, `${unit.name.ru} исследует клетку ${unit.x}, ${unit.y}.`, `${unit.name.en} explores tile ${unit.x}, ${unit.y}.`);
     }
-    if (path.length <= range) claimPosition(unit);
+    if (blocker && (unit.faction === game.playerFaction || blocker.faction === game.playerFaction)) {
+      const joke = VIRUS_FOUND_JOKES[hash(`${game.seed}:${blocker.id}:${game.turn}:found`) % VIRUS_FOUND_JOKES.length];
+      notify(unit.faction === game.playerFaction ? `${unit.name.ru} натыкается на вирус! ${joke.ru}` : `${unit.name.ru} заметил ваш вирус ${blocker.name.ru}. Он виден, пока не сдвинется.`,
+        unit.faction === game.playerFaction ? `${unit.name.en} bumps into a virus! ${joke.en}` : `${unit.name.en} spotted your virus ${blocker.name.en}. It stays visible until it moves.`);
+    }
+    if (steps.length) claimPosition(unit);
     refreshVisibility();
-    const steps = path.slice(0, range);
-    if (unit.faction === game.botFaction && originExplored
+    if (steps.length && unit.faction === game.botFaction && originExplored && visibleBefore && seen
       && steps.every((step) => game.tiles[step.y * game.size + step.x]?.explored)) {
       movementEvents.push({ id: ++ids.movement, unitId: unit.id, from, to: { x: unit.x, y: unit.y }, path: steps });
     }
     return true;
+  }
+
+  /** INFECT: a virus that has waited a turn on an enemy cable infects every enemy cable through its tile. */
+  function infect(unit: Unit): boolean {
+    if (!canInfect(game, unit)) return false;
+    const infected = cablesAt(game, unit).filter((cable) => cable.faction !== unit.faction && !cable.infected);
+    for (const cable of infected) cable.infected = { faction: unit.faction, turn: game.turn };
+    unit.moved = true;
+    unit.attacked = true;
+    const percent = Math.round(cableCut(game, unit.faction) * 100);
+    for (const cable of infected) {
+      const [a, b] = cable.baseIds.map((id) => game.bases.find((base) => base.id === id)!);
+      if (unit.faction === game.playerFaction) {
+        notify(`${unit.name.ru} заражает кабель «${a.name.ru}» — «${b.name.ru}»: доход обеих компаний −${percent}%.`,
+          `${unit.name.en} infects the ${a.name.en} — ${b.name.en} cable: both companies' income −${percent}%.`);
+      } else if (cable.faction === game.playerFaction) {
+        notify(`Кабель «${a.name.ru}» — «${b.name.ru}» заражён: доход обеих компаний −${percent}%. Ваш кабель очень важен для нас. Перезагрузите его с любой клетки кабеля.`,
+          `The ${a.name.en} — ${b.name.en} cable is infected: both companies' income −${percent}%. Your cable is very important to us. Reboot it from any of its tiles.`);
+      }
+    }
+    return true;
+  }
+
+  /** REBOOT: a unit on its side's infected cable clears the infection of every own cable through that tile. */
+  function reboot(unit: Unit): boolean {
+    if (!canReboot(game, unit)) return false;
+    const cleared = cablesAt(game, unit).filter((cable) => cable.faction === unit.faction && cable.infected);
+    const ours = cleared.filter((cable) => cable.infected?.faction === game.playerFaction);
+    for (const cable of cleared) delete cable.infected;
+    unit.moved = true;
+    unit.attacked = true;
+    if (unit.faction === game.playerFaction || game.tiles[unit.y * game.size + unit.x]?.visible) {
+      notify(`${unit.name.ru}: «А вы пробовали выключить и включить?» Кабель снова работает.`,
+        `${unit.name.en}: "Have you tried turning it off and on again?" The cable works again.`);
+    }
+    // The infector learns its sabotage is over even without seeing who fixed it.
+    for (const cable of ours) {
+      const [a, b] = cable.baseIds.map((id) => game.bases.find((base) => base.id === id)!);
+      notify(`Противник перезагрузил кабель «${a.name.ru}» — «${b.name.ru}»: доход его компаний восстановлен. Вирус на кабеле может заразить его снова в свой ход.`,
+        `The enemy rebooted the ${a.name.en} — ${b.name.en} cable: their income is back. A virus still on the cable can infect it again on its turn.`);
+    }
+    return true;
+  }
+
+  /** SECURITY_CHECK (security team 3): reveals enemy viruses within 3 tiles; they stay visible until they move. */
+  function securityCheck(unit: Unit): boolean {
+    if (!canSecurityCheck(game, unit)) return false;
+    const found = game.units.filter((other) => other.kind === "virus" && other.faction !== unit.faction
+      && gridDistance(other, unit) <= SECURITY_CHECK_RADIUS);
+    for (const virus of found) virus.revealed = true;
+    unit.moved = true;
+    unit.attacked = true;
+    if (unit.faction === game.playerFaction) {
+      notify(found.length ? `${unit.name.ru} проводит проверку безопасности: найдено вирусов — ${found.length}. Пароль «123456» не прошёл.`
+        : `${unit.name.ru} проводит проверку безопасности: всё чисто. Можно снова клеить пароль на монитор.`,
+      found.length ? `${unit.name.en} runs a security audit: viruses found — ${found.length}. "123456" didn't pass.`
+        : `${unit.name.en} runs a security audit: all clear. Back to sticky-note passwords.`);
+    } else if (found.some((virus) => virus.faction === game.playerFaction)) {
+      notify("Проверка безопасности противника раскрыла ваш вирус. Он виден, пока не сдвинется.",
+        "An enemy security audit exposed your virus. It stays visible until it moves.");
+    }
+    return true;
+  }
+
+  /** StarLinkedIn 3: at the start of the robots' turn enemy units on infected cable tiles take damage. */
+  function infrastructureBlackout(faction: Faction): void {
+    if (faction !== "robots" || game.tech[faction][STARLINKEDIN_BRANCH] < 3) return;
+    const hit = new Set<string>();
+    for (const cable of game.cables) {
+      if (cable.infected?.faction !== faction) continue;
+      for (const cell of cable.cells) {
+        const victim = unitAt(cell.x, cell.y);
+        if (victim && victim.faction !== faction) hit.add(victim.id);
+      }
+    }
+    for (const victim of game.units.filter((unit) => hit.has(unit.id))) {
+      const dealt = Math.min(victim.hp, BLACKOUT_DAMAGE);
+      victim.hp -= dealt;
+      const visible = victim.faction === game.playerFaction || Boolean(game.tiles[victim.y * game.size + victim.x]?.explored);
+      if (visible) logEvent(game, `Короткое замыкание на заражённом кабеле: ${victim.name.ru} теряет ${dealt} HP.`, `Short circuit on an infected cable: ${victim.name.en} loses ${dealt} HP.`);
+      if (victim.hp <= 0) {
+        removeUnit(victim);
+        if (visible) notifyDeath(victim);
+      }
+    }
   }
 
   function interactWithResource(x: number, y: number, baseId: string, faction: Faction): boolean {
@@ -469,7 +590,7 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
   /** Ends the active side's turn. The player's END_TURN hands over to the bot; the bot's starts the next turn. */
   function endTurn(faction: Faction): void {
     for (const base of game.bases.filter((entry) => entry.owner === faction)) {
-      const amount = incomeForRank(base.rank);
+      const amount = cityIncome(game, base);
       game.tokens[faction] += amount;
       if (faction === game.playerFaction) incomeEvents.push({ id: ++ids.income, x: base.x, y: base.y, amount });
     }
@@ -478,6 +599,7 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
       for (const base of game.bases) delete base.captureResult;
       // The bot's turn starts from what its units and companies see now (as the player's does in refreshVisibility).
       revealForBot(game);
+      infrastructureBlackout(game.botFaction);
       return;
     }
     game.turn += 1;
@@ -487,6 +609,7 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
       unit.moved = false;
       unit.attacked = false;
     }
+    infrastructureBlackout(game.playerFaction);
     refreshVisibility();
   }
 
@@ -560,6 +683,7 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
         }
         game.tokens[actor] -= 5;
         tile.bridge = { axis, faction: actor };
+        buildCables(game);
         logEvent(game, "Построен мост.", "A bridge was built.");
         break;
       }
@@ -601,6 +725,30 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
             "Coins unavailable: wait for the next turn and keep the unit on the tile.");
         }
         break;
+      case "INFECT": {
+        const unit = actorUnit(command.unitId);
+        if (!unit || !infect(unit)) {
+          throw new GameCommandError("Заражение недоступно: вирус должен простоять ход на вражеском незаражённом кабеле и не действовать.",
+            "Can't infect: the virus must wait a turn on an uninfected enemy cable without acting.");
+        }
+        break;
+      }
+      case "REBOOT": {
+        const unit = actorUnit(command.unitId);
+        if (!unit || !reboot(unit)) {
+          throw new GameCommandError("Перезагрузка недоступна: юнит должен стоять на заражённом кабеле своей стороны и ещё не действовать.",
+            "Can't reboot: the unit must stand on an infected cable of its side and not have acted yet.");
+        }
+        break;
+      }
+      case "SECURITY_CHECK": {
+        const unit = actorUnit(command.unitId);
+        if (!unit || !securityCheck(unit)) {
+          throw new GameCommandError("Проверка безопасности недоступна: нужна Служба безопасности 3, и юнит ещё не действовал.",
+            "Security audit unavailable: you need Security team 3, and the unit must not have acted yet.");
+        }
+        break;
+      }
       case "END_TURN":
         if (actor === game.playerFaction && game.pendingProgress?.length) {
           throw new GameCommandError("Дождитесь, пока звёзды долетят до компании.", "Wait for the stars to reach the company.");
@@ -612,12 +760,19 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
 
   /** Where the camera should look for a bot action, mirroring the old performBotAction call sites. */
   function focusOf(command: PlayCommand): { position: { x: number; y: number }; destination?: { x: number; y: number } } | null {
+    if ("unitId" in command && command.type !== "MOVE") {
+      const unit = actorUnit(command.unitId);
+      if (unit && !isUnitVisibleTo(game, game.playerFaction, unit)) return null;
+    }
     switch (command.type) {
       case "MOVE": {
         const unit = actorUnit(command.unitId);
+        // A hidden virus must not draw the camera (its own city is the only place it is seen).
+        if (unit && !isUnitVisibleTo(game, game.playerFaction, unit)) return null;
         return unit ? { position: { x: unit.x, y: unit.y }, destination: { x: command.x, y: command.y } } : null;
       }
-      case "ATTACK": case "HEAL": case "CAPTURE": case "COFFEE": case "COLLECT_COINS": case "PROMOTE": {
+      case "ATTACK": case "HEAL": case "CAPTURE": case "COFFEE": case "COLLECT_COINS": case "PROMOTE":
+      case "INFECT": case "REBOOT": case "SECURITY_CHECK": {
         const unit = actorUnit(command.unitId);
         return unit ? { position: { x: unit.x, y: unit.y } } : null;
       }
@@ -661,6 +816,16 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
 
   return { state: game, events, exec };
 }
+
+/** StarLinkedIn 3 damage to enemy units on infected cable tiles (draft). */
+const BLACKOUT_DAMAGE = 2;
+
+const VIRUS_FOUND_JOKES: { ru: string; en: string }[] = [
+  { ru: "Подозрительный файл в общей папке.", en: "A suspicious file in the shared folder." },
+  { ru: "«Срочно: обновите пароль» — письмо было не от IT.", en: "\"Urgent: update your password\" wasn't from IT." },
+  { ru: "Флешка с надписью «Зарплаты 2026» оказалась не той.", en: "The USB stick labeled \"Salaries 2026\" wasn't what it seemed." },
+  { ru: "Антивирус проснулся впервые с 2019 года.", en: "The antivirus woke up for the first time since 2019." },
+];
 
 const PROMOTION_JOKES: Record<Faction, { ru: string; en: string }[]> = {
   lorgoshki: [

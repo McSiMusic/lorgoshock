@@ -1,9 +1,9 @@
-import { UNIT_BY_TIER, UNIT_DEFINITIONS, type Faction, type UnitKind } from "./model";
+import { GRADE_LINE, UNIT_BY_TIER, UNIT_DEFINITIONS, type Faction, type UnitKind } from "./model";
 import { availableTechnologyLevels } from "./rules";
 import { SNAPSHOT_TURNS, type GameResult } from "./sim";
 
 const FACTIONS: Faction[] = ["lorgoshki", "robots"];
-const TRACKED_ACTIONS = ["HARVEST", "HIRE", "CAPTURE", "HEAL", "COFFEE", "COLLECT_COINS", "RESEARCH", "PROMOTE", "BUILD_BRIDGE", "EXPAND_HARVEST_RANGE"] as const;
+const TRACKED_ACTIONS = ["HARVEST", "HIRE", "CAPTURE", "HEAL", "COFFEE", "COLLECT_COINS", "RESEARCH", "PROMOTE", "BUILD_BRIDGE", "EXPAND_HARVEST_RANGE", "INFECT", "REBOOT", "SECURITY_CHECK"] as const;
 export const THRESHOLDS = { winrateMin: 45, winrateMax: 55, drawsMax: 5, usageMin: 20 } as const;
 /** Balance checks (winrate, draws, usage) are informational until stage 7; only invariants and rejected commands gate. */
 const INFORMATIONAL = " (informational until stage 7)";
@@ -34,6 +34,8 @@ export type BalanceSummary = {
   actionUsage: Record<Faction, Partial<Record<(typeof TRACKED_ACTIONS)[number], number>>>;
   damageByKind: Partial<Record<UnitKind, number>>;
   killsByKind: Partial<Record<UnitKind, number>>;
+  /** Share of the side's income lost to infected cables (%), infections and spotted viruses per game. */
+  sabotage: { incomeLost: Record<Faction, number>; infectionsPerGame: number; rebootsPerGame: number; revealedPerGame: number };
   rejected: number;
   violations: string[];
   ms: number;
@@ -106,7 +108,7 @@ export function summarize(results: GameResult[], params: Record<string, unknown>
 
   const promotions: BalanceSummary["promotions"] = {};
   for (const faction of FACTIONS) {
-    for (const kind of UNIT_BY_TIER[faction].slice(1)) {
+    for (const kind of GRADE_LINE[faction].slice(1)) {
       const counts = results.map((result) => result.promotions?.[kind] ?? 0);
       promotions[kind] = { games: percent(counts.filter((count) => count > 0).length, results.length), perGame: average(counts) };
     }
@@ -114,6 +116,15 @@ export function summarize(results: GameResult[], params: Record<string, unknown>
 
   const summary: BalanceSummary = {
     params, games: results.length, sizes, unitUsage, promotions, techUsage, actionUsage, damageByKind, killsByKind,
+    sabotage: {
+      incomeLost: {
+        lorgoshki: percent(results.reduce((sum, result) => sum + (result.sabotage?.incomeLost.lorgoshki ?? 0), 0), results.reduce((sum, result) => sum + (result.sabotage?.income.lorgoshki ?? 0), 0)),
+        robots: percent(results.reduce((sum, result) => sum + (result.sabotage?.incomeLost.robots ?? 0), 0), results.reduce((sum, result) => sum + (result.sabotage?.income.robots ?? 0), 0)),
+      },
+      infectionsPerGame: average(results.map((result) => (result.actions.robots.INFECT ?? 0) + (result.actions.lorgoshki.INFECT ?? 0))),
+      rebootsPerGame: average(results.map((result) => (result.actions.robots.REBOOT ?? 0) + (result.actions.lorgoshki.REBOOT ?? 0))),
+      revealedPerGame: average(results.map((result) => result.sabotage?.virusesRevealed ?? 0)),
+    },
     rejected: results.reduce((sum, result) => sum + result.rejected, 0),
     violations: results.flatMap((result) => result.violations),
     ms: Math.round(results.reduce((sum, result) => sum + result.ms, 0)),
@@ -184,7 +195,7 @@ export function renderMarkdown(summary: BalanceSummary, previous?: BalanceSummar
 
   push("", "## Promotions", "", "| Promoted to | % of games | Per game |", "|---|---:|---:|");
   for (const faction of FACTIONS) {
-    for (const kind of UNIT_BY_TIER[faction].slice(1)) {
+    for (const kind of GRADE_LINE[faction].slice(1)) {
       const entry = summary.promotions?.[kind];
       push(`| ${kind} (${UNIT_DEFINITIONS[kind].name}) | ${entry?.games ?? 0}% | ${entry?.perGame ?? 0} |`);
     }
@@ -193,6 +204,10 @@ export function renderMarkdown(summary: BalanceSummary, previous?: BalanceSummar
   push("", "## Mechanics used (% of games)", "", `| Action | Lorgoshki | Robots |`, "|---|---:|---:|");
   for (const action of TRACKED_ACTIONS) push(`| ${action} | ${summary.actionUsage.lorgoshki[action] ?? 0}% | ${summary.actionUsage.robots[action] ?? 0}% |`);
   push("", "Technologies (only implemented levels): " + Object.entries(summary.techUsage).map(([tech, value]) => `${tech} — ${value}%`).join("; ") + ".");
+
+  push("", "## Cables and viruses", "",
+    `Income lost to infected cables: Lorgoshki ${summary.sabotage?.incomeLost.lorgoshki ?? 0}%, Robots ${summary.sabotage?.incomeLost.robots ?? 0}%.`,
+    `Per game: infections ${summary.sabotage?.infectionsPerGame ?? 0}, reboots ${summary.sabotage?.rebootsPerGame ?? 0}, viruses spotted ${summary.sabotage?.revealedPerGame ?? 0}.`);
 
   push("", "## AI strategies", "", "n/a — strategies arrive in stage 6 (see the `lorgoshock-enemy-ai` skill).");
 

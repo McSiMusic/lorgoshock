@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Provider, useDispatch, useSelector } from "react-redux";
-import { DEFAULT_MAP_SIZE, MAP_SIZES, UNIT_BY_TIER, UNIT_DEFINITIONS, UNIT_NAMES_EN, type BotAction, type CombatEvent, type Faction, type GameCommand, type GameEvent, type GameState, type IncomeEvent, type MovementEvent, type ResourceEvent, type UnitKind } from "../game/model";
+import { DEFAULT_MAP_SIZE, GRADE_LINE, MAP_SIZES, UNIT_BY_TIER, UNIT_DEFINITIONS, UNIT_NAMES_EN, type BotAction, type CombatEvent, type Faction, type GameCommand, type GameEvent, type GameState, type IncomeEvent, type MovementEvent, type ResourceEvent, type UnitKind } from "../game/model";
 import { COMBAT_DURATION, RESOURCE_DURATION, TRANSFORMATION_DURATION } from "../game/animation";
 import { LEGACY_SAVE_KEYS, SAVE_KEY, savedGameSchema } from "../game/save";
 import { TECHNOLOGIES } from "../game/technologies";
-import { attackRange, bridgeAxis, canAttack, canHarvest, canMoveTo, canPromote, cityCapacity, cityOccupancy, effectiveAttack, hasUnitAction, healingAmount, hireCost, incomeForRank, isUnitUnlocked, nextGrade, xpToPromote, progressToNextRank, resourceCity as findResourceCity, resourceCost, resourceProgress } from "../game/rules";
+import { attackRange, bridgeAxis, cableCut, cablesAt, canAttack, canHarvest, canInfect, canMoveTo, canPromote, canReboot, canSecurityCheck, cityCapacity, cityIncome, cityOccupancy, effectiveAttack, hasUnitAction, healingAmount, hireCost, incomeCut, isExplored, isUnitUnlocked, isUnitVisibleTo, nearestVirusDistance, nextGrade, securityLevel, virusWarning, xpToPromote, progressToNextRank, resourceCity as findResourceCity, resourceCost, resourceProgress } from "../game/rules";
 import { unitPortraitPath } from "../game/unitArt";
 import { makeStore, resetState, setError, syncState, type AppDispatch, type RootState } from "../state/store";
 import MapView from "./MapView";
@@ -68,10 +68,21 @@ const TEXT: Record<Language, Record<string, string>> = {
     treasureTitle: "BLET-COINS", treasureDetail: "Move a unit here and wait until next turn. Click the coin icon to collect +7 tokens instead of moving.",
     coffeeTitle: "COFFEE SHOP", coffeeDetail: "Move a unit here and wait until next turn to choose a coffee-break bonus.",
     attackStat: "ATK", rangeStat: "RANGE",
-    xp: "XP", topGrade: "TOP GRADE", promote: "PROMOTE", firmware: "FIRMWARE UPDATE", hpTo: "HP to", requires: "Requires", experience: "+1 XP", experienceSmall: "toward promotion",
+    xp: "XP", topGrade: "TOP GRADE", noGrades: "NO GRADES", promote: "PROMOTE", firmware: "FIRMWARE UPDATE", hpTo: "HP to", requires: "Requires", experience: "+1 XP", experienceSmall: "toward promotion",
     promoteReady: "Ready for a promotion", promoteReadyRobot: "Firmware update available", promoteHint: "A promotion restores full health and does not spend the unit's action — you can even promote right after an attack.",
     introTitle: "Experience and grades", introText: "Units earn experience for defeating enemies (counterattacks count), taking over companies and coffee breaks. Enough experience → a promotion button: Junior → Mid-level → Senior. A promotion fully heals the unit and does not spend its action. Same salary, twice the expectations.",
     introRobotText: "Robots earn experience for defeating enemies (counterattacks count), takeovers and coffee breaks. Enough experience → a firmware update: v1 → v2 → v3. The update fully repairs the robot and does not spend its action. Changelog: minor bug fixes.",
+    infect: "INFECT CABLE", infectHint: "Spends the virus's action: both linked companies lose {p}% income until someone reboots the cable.",
+    infectWaiting: "Tapped into an enemy cable: the infection is ready next turn. Don't move.",
+    reboot: "REBOOT CABLE", rebootHint: "Have you tried turning it off and on again? Clears the infection; spends the unit's action.",
+    securityCheck: "SECURITY AUDIT", securityHint: "Reveals viruses within 3 tiles: they stay visible until they move. Spends the unit's action.",
+    securitySpent: "The unit has already acted this turn.",
+    virusNear: "Virus within 3 tiles!", virusDistance: "Nearest virus: {n} tiles", noVirusNear: "No viruses within 3 tiles", noVirus: "No viruses on the map",
+    virusHidden: "Invisible to the enemy outside your companies", virusRevealed: "Spotted! Visible until it moves",
+    incomeCut: "income −{p}%: infected cable",
+    cablesTitle: "Cables",
+    cablesText: "Cables link your companies along the shortest land route. A robot virus can infect a cable: both linked companies lose income. Any of your units can clear it with \"Reboot\" from any tile of the cable. The security team helps find the invisible virus. Your cable is very important to us.",
+    cablesRobotText: "Cables link companies of one side. With StarLinkedIn 1 you can hire a virus: outside your companies the enemy can't see it. Wait a turn on an enemy cable, then infect it: both linked companies lose 50% income. If an enemy bumps into the virus, it stays visible until it moves.",
     gotIt: "GOT IT",
   },
   ru: {
@@ -121,10 +132,21 @@ const TEXT: Record<Language, Record<string, string>> = {
     treasureTitle: "BLET-КОИНЫ", treasureDetail: "Поставь сюда юнита и дождись следующего хода. Нажми на значок монеты: +7 токенов вместо движения.",
     coffeeTitle: "КОФЕЙНЯ", coffeeDetail: "Поставь сюда юнита и дождись следующего хода, чтобы выбрать бонус кофе-брейка.",
     attackStat: "АТАКА", rangeStat: "ДАЛЬНОСТЬ",
-    xp: "ОПЫТ", topGrade: "МАКС. ГРЕЙД", promote: "ПОВЫШЕНИЕ", firmware: "ОБНОВИТЬ ПРОШИВКУ", hpTo: "HP до", requires: "Нужно", experience: "+1 ОПЫТ", experienceSmall: "к повышению",
+    xp: "ОПЫТ", topGrade: "МАКС. ГРЕЙД", noGrades: "БЕЗ ГРЕЙДОВ", promote: "ПОВЫШЕНИЕ", firmware: "ОБНОВИТЬ ПРОШИВКУ", hpTo: "HP до", requires: "Нужно", experience: "+1 ОПЫТ", experienceSmall: "к повышению",
     promoteReady: "Можно повышаться", promoteReadyRobot: "Доступно обновление прошивки", promoteHint: "Повышение полностью лечит и не тратит действие юнита — можно повыситься даже сразу после атаки.",
     introTitle: "Опыт и грейды", introText: "Юниты получают опыт за победу над врагом (ответный удар тоже считается), захват компании и кофе-брейк. Хватает опыта — появляется кнопка повышения: Джуниор → Мидл → Сеньор. Повышение полностью лечит и не тратит действие. Зарплата та же, ожидания ×2.",
     introRobotText: "Роботы получают опыт за победу над врагом (ответный удар тоже считается), захват компании и кофе-брейк. Хватает опыта — доступно обновление прошивки: v1 → v2 → v3. Обновление полностью чинит робота и не тратит действие. Changelog: исправлены мелкие ошибки.",
+    infect: "ЗАРАЗИТЬ КАБЕЛЬ", infectHint: "Тратит действие вируса: обе связанные компании теряют {p}% дохода, пока кабель не перезагрузят.",
+    infectWaiting: "Вирус подключился к вражескому кабелю: заразить можно на следующем ходу. Не двигайся.",
+    reboot: "ПЕРЕЗАГРУЗИТЬ КАБЕЛЬ", rebootHint: "А вы пробовали выключить и включить? Снимает заражение; тратит действие юнита.",
+    securityCheck: "ПРОВЕРКА БЕЗОПАСНОСТИ", securityHint: "Раскрывает вирусы в радиусе 3: они видны, пока не сдвинутся. Тратит действие юнита.",
+    securitySpent: "Юнит уже действовал в этом ходу.",
+    virusNear: "Вирус в радиусе 3 клеток!", virusDistance: "До ближайшего вируса: {n} кл.", noVirusNear: "В радиусе 3 вирусов нет", noVirus: "Вирусов на карте нет",
+    virusHidden: "Противник не видит его вне ваших компаний", virusRevealed: "Обнаружен! Виден, пока не сдвинется",
+    incomeCut: "доход −{p}%: кабель заражён",
+    cablesTitle: "Кабели",
+    cablesText: "Кабели соединяют ваши компании кратчайшим путём по суше. Вирус Роботов может заразить кабель — обе связанные компании теряют доход. Любой ваш юнит снимет заражение кнопкой «Перезагрузить» с любой клетки кабеля. Найти невидимый вирус помогает Служба безопасности. Ваш кабель очень важен для нас.",
+    cablesRobotText: "Кабели соединяют компании одной стороны. С технологией StarLinkedIn 1 можно нанять вирус: вне своих компаний противник его не видит. Простой ход на вражеском кабеле — и вирус заражает его: обе связанные компании теряют 50% дохода. Если враг наткнётся на вирус, тот виден, пока не сдвинется.",
     gotIt: "ПОНЯТНО",
   },
 };
@@ -202,7 +224,7 @@ function GameApp() {
     setNotices((previous) => previous.filter((notice) => notice.id !== id));
   }, []);
   const [welcome, setWelcome] = useState(false);
-  const [intro, setIntro] = useState<"grades" | null>(null);
+  const [intro, setIntro] = useState<"grades" | "cables" | null>(null);
   const startingRef = useRef(false);
   const languageRef = useRef(language);
   languageRef.current = language;
@@ -484,7 +506,7 @@ function GameApp() {
   const units = game?.units ?? [];
   const displayedTokens = game ? game.tokens[game.playerFaction] - Object.values(pendingIncome).reduce((sum, amount) => sum + amount, 0) : 0;
   const income = game ? game.bases.filter((base) => base.owner === game.playerFaction)
-    .reduce((sum, base) => sum + incomeForRank(base.rank), 0) : 0;
+    .reduce((sum, base) => sum + cityIncome(game, base), 0) : 0;
   const selectedUnit = units.find((unit) => unit.id === selectedId);
   const resourceCity = game?.bases.find((base) => base.id === selectedCityId && base.owner === game.playerFaction);
   const availableRecruit = resourceCity && game ? UNIT_BY_TIER[game.playerFaction] : [];
@@ -496,21 +518,30 @@ function GameApp() {
   };
   const promotable = selectedUnit && game && selectedUnit.faction === game.playerFaction && canPromote(game, selectedUnit) ? selectedUnit : undefined;
   const promotedKind = promotable ? nextGrade(promotable) : null;
-  // First XP of the match (or a ready promotion): explain grades once per browser.
+  // First XP of the match: explain grades; first cable the player knows of: explain cables. Once per browser each.
   const firstExperience = Boolean(game?.units.some((unit) => unit.faction === game.playerFaction && unit.xp > 0));
+  const firstCable = Boolean(game?.cables.some((cable) => cable.faction === game.playerFaction
+    || cable.cells.some((cell) => isExplored(game, game.playerFaction, cell))));
+  const pendingIntro = firstExperience ? "grades" : firstCable ? "cables" : null;
   useEffect(() => {
-    if (!firstExperience || welcome) return;
-    try {
-      const seen: unknown = JSON.parse(window.localStorage.getItem(INTROS_KEY) ?? "[]");
-      const list = Array.isArray(seen) ? seen.filter((entry): entry is string => typeof entry === "string") : [];
-      if (list.includes("grades")) return;
-      window.localStorage.setItem(INTROS_KEY, JSON.stringify([...list, "grades"]));
-    } catch {
-      // Without storage the card may repeat in a later game; that is harmless.
+    if (!pendingIntro || welcome || intro) return;
+    for (const key of ["grades", "cables"] as const) {
+      if ((key === "grades" && !firstExperience) || (key === "cables" && !firstCable)) continue;
+      try {
+        const seen: unknown = JSON.parse(window.localStorage.getItem(INTROS_KEY) ?? "[]");
+        const list = Array.isArray(seen) ? seen.filter((entry): entry is string => typeof entry === "string") : [];
+        if (list.includes(key)) continue;
+        window.localStorage.setItem(INTROS_KEY, JSON.stringify([...list, key]));
+      } catch {
+        // Without storage the card may repeat in a later game; that is harmless.
+      }
+      setIntro(key);
+      return;
     }
-    setIntro("grades");
-  }, [firstExperience, welcome]);
+  }, [pendingIntro, firstExperience, firstCable, welcome, intro]);
   const xpLabel = (unit: { faction: Faction; kind: UnitKind; xp: number }) => {
+    // Units outside a grade line (the virus) have no experience at all.
+    if (!GRADE_LINE[unit.faction].includes(unit.kind)) return text.noGrades;
     const needed = xpToPromote(unit);
     return needed === null ? text.topGrade : `${text.xp} ${unit.xp}/${needed}`;
   };
@@ -543,7 +574,8 @@ function GameApp() {
     ? game.bases.find((base) => base.x === inspectedTile.x && base.y === inspectedTile.y && base.owner !== game.playerFaction)
     : undefined;
   const inspectedEnemy = inspectedTile && (inspectedTile.explored || revealMap) && game
-    ? units.find((unit) => unit.x === inspectedTile.x && unit.y === inspectedTile.y && unit.faction !== game.playerFaction)
+    ? units.find((unit) => unit.x === inspectedTile.x && unit.y === inspectedTile.y && unit.faction !== game.playerFaction
+      && (revealMap || isUnitVisibleTo(game, game.playerFaction, unit)))
     : undefined;
 
   const selectTile = (x: number, y: number) => {
@@ -551,7 +583,7 @@ function GameApp() {
     const tile = game.tiles[y * game.size + x];
     const base = game.bases.find((candidate) => candidate.x === x && candidate.y === y);
     const ownUnit = units.find((unit) => unit.x === x && unit.y === y && unit.faction === game.playerFaction);
-    const enemy = tile.explored ? units.find((unit) => unit.x === x && unit.y === y && unit.faction !== game.playerFaction) : undefined;
+    const enemy = units.find((unit) => unit.x === x && unit.y === y && unit.faction !== game.playerFaction && isUnitVisibleTo(game, game.playerFaction, unit));
     const attacker = units.find((unit) => unit.id === selectedId);
     setSelectedCoffeeId(null);
     setSelectedResource(null);
@@ -591,7 +623,7 @@ function GameApp() {
       setSelectedId(ownUnit.id);
       return;
     }
-    const targetUnit = tile.explored ? units.find((unit) => unit.x === x && unit.y === y) : undefined;
+    const targetUnit = units.find((unit) => unit.x === x && unit.y === y && isUnitVisibleTo(game, game.playerFaction, unit));
     const selected = units.find((unit) => unit.id === selectedId);
     setSelectedCityId(null);
     if (!selected || (selected.x === x && selected.y === y)) {
@@ -715,7 +747,7 @@ function GameApp() {
             <span>DEBUG · {text.revealMap}</span>
             <input type="checkbox" role="switch" checked={revealMap} onChange={(event) => setRevealMap(event.target.checked)} aria-label={text.revealMapHint} />
           </label>
-          <MapView game={game} selected={selectedUnit ? { x: selectedUnit.x, y: selectedUnit.y } : selectedPosition} selectedUnitId={selectedId} selectedCityId={resourceCity?.id ?? (!selectedUnit && inspectedBase?.owner === game.botFaction ? inspectedBase.id : null)} language={language} revealMap={revealMap} combatEvents={combatEvents} resourceEvents={resourceEvents} incomeEvents={incomeEvents} movementEvents={movementEvents} focusTarget={focusTarget} onFocusArrived={focusArrived} onIncomeArrived={incomeArrived} onResourceArrived={resourceArrived} onAnimationsFinished={animationsFinished} onTileClick={selectTile} onSelectCoffee={(unitId) => { setSelectedCoffeeId(unitId); setSelectedId(null); setSelectedPosition(null); setSelectedCityId(null); setSelectedResource(null); setPanel(null); }} onCapture={(baseId, unitId) => send({ type: "CAPTURE", baseId, unitId })} onCollectCoins={(unitId) => send({ type: "COLLECT_COINS", unitId })} onPromote={(unitId) => send({ type: "PROMOTE", unitId })} />
+          <MapView game={game} selected={selectedUnit ? { x: selectedUnit.x, y: selectedUnit.y } : selectedPosition} selectedUnitId={selectedId} selectedCityId={resourceCity?.id ?? (!selectedUnit && inspectedBase?.owner === game.botFaction ? inspectedBase.id : null)} language={language} revealMap={revealMap} combatEvents={combatEvents} resourceEvents={resourceEvents} incomeEvents={incomeEvents} movementEvents={movementEvents} focusTarget={focusTarget} onFocusArrived={focusArrived} onIncomeArrived={incomeArrived} onResourceArrived={resourceArrived} onAnimationsFinished={animationsFinished} onTileClick={selectTile} onSelectCoffee={(unitId) => { setSelectedCoffeeId(unitId); setSelectedId(null); setSelectedPosition(null); setSelectedCityId(null); setSelectedResource(null); setPanel(null); }} onCapture={(baseId, unitId) => send({ type: "CAPTURE", baseId, unitId })} onCollectCoins={(unitId) => send({ type: "COLLECT_COINS", unitId })} onPromote={(unitId) => send({ type: "PROMOTE", unitId })} onUnitAction={(unitId, action) => send({ type: action, unitId })} />
           <div className="map-legend"><span><i className="legend-human" />{text.yourTeam}</span><span><i className="legend-enemy" />{text.rival}</span><span><i className="legend-neutral" />{text.neutral}</span><span><i className="legend-fog" />{text.fog}</span></div>
           <div className="map-tip">{text.tip}</div>
           {resourceCity && <div className="context-actions" aria-label={text.train}>
@@ -723,6 +755,7 @@ function GameApp() {
               {cityRecruitLimitReached && <span> · {text.cityFull}</span>}
               {cityOccupied && <span> · {text.cityOccupied}</span>}
               {resourceCity.capture && <span> · {text.cityContested}</span>}
+              {incomeCut(game, resourceCity) > 0 && <span className="income-cut"> · {text.incomeCut.replace("{p}", String(Math.round(incomeCut(game, resourceCity) * 100)))}</span>}
             </div>
             <div className="context-options">
               {availableRecruit.map((kind) => {
@@ -794,6 +827,28 @@ function GameApp() {
               <small>+{UNIT_DEFINITIONS[promotedKind].maxHp - promotable.hp} · {text.hpTo} {UNIT_DEFINITIONS[promotedKind].maxHp}</small>
             </button></div>
           </div>}
+          {selectedUnit && selectedUnit.faction === game.playerFaction && (selectedUnit.kind === "virus" || canReboot(game, selectedUnit) || securityLevel(game, game.playerFaction) > 0) && <div className="context-actions sabotage-status" role="status">
+            {selectedUnit.kind === "virus" && <div className="context-title">{selectedUnit.revealed ? text.virusRevealed : text.virusHidden}</div>}
+            {selectedUnit.kind === "virus" && selectedUnit.moved && !selectedUnit.attacked && cablesAt(game, selectedUnit).some((cable) => cable.faction !== selectedUnit.faction && !cable.infected) && <p>{text.infectWaiting}</p>}
+            {securityLevel(game, game.playerFaction) > 0 && <div className="context-title">{(() => {
+              const distance = nearestVirusDistance(game, selectedUnit);
+              if (distance !== null) return text.virusDistance.replace("{n}", String(distance));
+              if (securityLevel(game, game.playerFaction) >= 2) return text.noVirus;
+              return virusWarning(game, selectedUnit) ? text.virusNear : text.noVirusNear;
+            })()}</div>}
+            <div className="context-options">
+              {canInfect(game, selectedUnit) && <button type="button" className="context-option sabotage-action ready" onClick={() => send({ type: "INFECT", unitId: selectedUnit.id })}>
+                <img src="game-art/world/icon-infect.png" alt="" /><strong>{text.infect}</strong><small>{text.infectHint.replace("{p}", String(Math.round(cableCut(game, game.playerFaction) * 100)))}</small>
+              </button>}
+              {canReboot(game, selectedUnit) && <button type="button" className="context-option sabotage-action ready" onClick={() => send({ type: "REBOOT", unitId: selectedUnit.id })}>
+                <img src="game-art/world/icon-reboot.png" alt="" /><strong>{text.reboot}</strong><small>{text.rebootHint}</small>
+              </button>}
+              {securityLevel(game, game.playerFaction) >= 3 && <button type="button" className="context-option sabotage-action" disabled={!canSecurityCheck(game, selectedUnit)}
+                onClick={() => send({ type: "SECURITY_CHECK", unitId: selectedUnit.id })}>
+                <img src="game-art/world/icon-virus-warning.png" alt="" /><strong>{text.securityCheck}</strong><small>{canSecurityCheck(game, selectedUnit) ? text.securityHint : text.securitySpent}</small>
+              </button>}
+            </div>
+          </div>}
           {!selectedUnit && !resourceCity && !selectedResource && inspectedTile && (inspectedTile.explored || revealMap) && (inspectedBase || (inspectedTile.poi && !inspectedTile.poiClaimed) || inspectedEnemy) && <div className="context-actions" aria-label={inspectedBase ? (inspectedBase.owner ? text.enemyCompany : text.startupTitle) : inspectedEnemy ? text.opponent : inspectedTile.poi === "treasury" ? text.treasureTitle : text.coffeeTitle}>
             {inspectedEnemy && <div className="context-title">{inspectedEnemy.name[language]} · {unitName(inspectedEnemy.kind)} · {inspectedEnemy.hp}/{UNIT_DEFINITIONS[inspectedEnemy.kind].maxHp} HP</div>}
             {inspectedBase && <><div className="context-title">{inspectedBase.name[language]} · {inspectedBase.owner ? text.enemyCompany : text.startupTitle}</div>
@@ -837,7 +892,7 @@ function GameApp() {
         </section>
       </div>}
       {welcome && game.status === "running" && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="welcome-title"><h2 id="welcome-title">{text.welcomeTitle}</h2><p>{text.welcomeText}</p><button className="launch-button" type="button" onClick={() => setWelcome(false)}>{text.close} <span>↗</span></button></section></div>}
-      {intro === "grades" && !welcome && game.status === "running" && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="intro-title"><h2 id="intro-title">{text.introTitle}</h2><p>{game.playerFaction === "robots" ? text.introRobotText : text.introText}</p><button className="launch-button" type="button" onClick={() => setIntro(null)}>{text.gotIt} <span>↗</span></button></section></div>}
+      {intro && !welcome && game.status === "running" && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="intro-title"><h2 id="intro-title">{intro === "cables" ? text.cablesTitle : text.introTitle}</h2><p>{intro === "cables" ? (game.playerFaction === "robots" ? text.cablesRobotText : text.cablesText) : game.playerFaction === "robots" ? text.introRobotText : text.introText}</p><button className="launch-button" type="button" onClick={() => setIntro(null)}>{text.gotIt} <span>↗</span></button></section></div>}
       {game.status !== "running" && !resultPending && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title"><div className="coffee-cup">{game.status === "won" ? "🏆" : "🤖"}</div><div className="eyebrow">{game.status === "won" ? text.statusWin : text.statusLost}</div><h2 id="result-title">{game.status === "won" ? text.won : text.lost}</h2><button className="launch-button" type="button" onClick={clearGame}>{text.next} <span>↗</span></button></section></div>}
       {error && <div className="error-toast" role="alert">{error}<button type="button" onClick={() => dispatch(setError(null))}>✕</button></div>}
       {replaying && <div className="ai-playback-block" role="status" aria-label={text.opponentTurn} />}

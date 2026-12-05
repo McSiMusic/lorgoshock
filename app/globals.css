@@ -1233,3 +1233,12 @@ html:has(.rules-page), body:has(.rules-page) {
 .promote-status .context-title { color: #c9f5cf; }
 .promote-status p { margin: 4px 0 6px; color: #d7e9d9; font: 10px/1.45 var(--sans); }
 .promote-action { min-height: 48px; border-color: #9fe3a8; }
+
+/* Stage 3: cables, viruses, security */
+.sabotage-status { border-color: #8fe36b; box-shadow: 0 0 22px #8fe36b2e; }
+.sabotage-status .context-title { color: #d5f7c4; }
+.sabotage-status p { margin: 4px 0 6px; color: #dbe9d5; font: 10px/1.45 var(--sans); }
+.sabotage-action { min-height: 48px; }
+.sabotage-action.ready { border-color: #8fe36b; }
+.sabotage-action small { white-space: normal; line-height: 1.2; }
+.income-cut { color: #ffb38a; }

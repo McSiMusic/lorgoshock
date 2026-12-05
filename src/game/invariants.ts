@@ -1,5 +1,5 @@
 import { UNIT_BY_TIER, UNIT_DEFINITIONS, type Faction, type GameState } from "./model";
-import { cityCapacity, cityOccupancy, progressToNextRank, xpToPromote } from "./rules";
+import { buildCables, cityCapacity, cityOccupancy, gridDistance, progressToNextRank, xpToPromote } from "./rules";
 import { savedGameSchema } from "./save";
 import { stateHash } from "./testing/hash";
 
@@ -8,6 +8,8 @@ const FACTIONS: Faction[] = ["lorgoshki", "robots"];
 export type InvariantOptions = {
   /** Also check the save → load round trip (slower). Only meaningful on the player's turn of a running game. */
   roundTrip?: boolean;
+  /** Rebuild the cable network and compare (slower; default true). The simulator runs it once per END_TURN. */
+  cableSync?: boolean;
 };
 
 /** Returns a list of violated state invariants (empty when the state is consistent). */
@@ -41,6 +43,10 @@ export function checkInvariants(state: GameState, options: InvariantOptions = {}
     const tile = tileAt(unit.x, unit.y);
     if (!tile) fail(`${unit.id} is off the map at ${key}`);
     else if (tile.terrain === "water" && !tile.bridge) fail(`${unit.id} stands on water at ${key}`);
+    if (unit.revealed && unit.kind !== "virus") fail(`${unit.id} is marked revealed but is not a virus`);
+    if (unit.kind === "virus" && state.bases.some((base) => base.x === unit.x && base.y === unit.y && base.owner !== unit.faction)) {
+      fail(`virus ${unit.id} stands on a company it does not own at ${key}`);
+    }
     if (unit.homeBaseId !== null && !state.bases.some((base) => base.id === unit.homeBaseId && base.owner === unit.faction)) {
       fail(`${unit.id} is bound to ${unit.homeBaseId}, which its faction does not own`);
     }
@@ -65,6 +71,33 @@ export function checkInvariants(state: GameState, options: InvariantOptions = {}
       const unit = state.units.find((candidate) => candidate.id === visit.unitId);
       if (!unit || unit.x !== visit.x || unit.y !== visit.y) fail(`${label} visit at ${visit.x},${visit.y} refers to an absent unit`);
     }
+  }
+
+  // Cables: a spanning forest per side over land paths, always in sync with the map and city owners.
+  for (const faction of FACTIONS) {
+    const owned = state.bases.filter((base) => base.owner === faction).length;
+    const count = state.cables.filter((cable) => cable.faction === faction).length;
+    if (count > Math.max(0, owned - 1)) fail(`${faction} has ${count} cables for ${owned} companies`);
+  }
+  for (const cable of state.cables) {
+    const ends = cable.baseIds.map((id) => state.bases.find((base) => base.id === id));
+    if (ends.some((base) => !base || base.owner !== cable.faction)) { fail(`cable ${cable.id} links a company its side does not own`); continue; }
+    if (cable.infected?.faction === cable.faction) fail(`cable ${cable.id} is infected by its own side`);
+    const route = [ends[0]!, ...cable.cells, ends[1]!];
+    for (let i = 1; i < route.length; i++) {
+      if (gridDistance(route[i - 1], route[i]) !== 1) { fail(`cable ${cable.id} is not continuous`); break; }
+    }
+    if (cable.cells.some((cell) => { const tile = tileAt(cell.x, cell.y); return !tile || (tile.terrain === "water" && !tile.bridge); })) {
+      fail(`cable ${cable.id} crosses water`);
+    }
+    if (cable.cells.some((cell) => tileAt(cell.x, cell.y)?.terrain === "mountain")) fail(`cable ${cable.id} crosses a mountain`);
+  }
+  if (options.cableSync !== false) {
+    // buildCables only replaces `cables` (read-only on everything else), so a shallow copy is enough.
+    const rebuilt: GameState = { ...state };
+    buildCables(rebuilt);
+    const shape = (cables: GameState["cables"]) => JSON.stringify(cables.map(({ infected: _infected, ...rest }) => rest));
+    if (shape(rebuilt.cables) !== shape(state.cables)) fail("cables are out of sync with the map and company owners");
   }
 
   for (const tile of state.tiles) {

@@ -175,12 +175,14 @@ describe("AI and grades", () => {
     if (unit) expect(unit.hp).toBe(UNIT_DEFINITIONS.workerBotV2.maxHp);
   });
 
-  it.each(["lorgoshki", "robots"] as const)("%s AI researches its grade branch and hires the unlocked grade", (botFaction) => {
+  it.each(["lorgoshki", "robots"] as const)("%s AI researches its grade branch and hires the unlocked grade (not a virus without enemy cables)", (botFaction) => {
     const playerFaction = botFaction === "robots" ? "lorgoshki" : "robots";
     const game = createGame("ai-research", 16, playerFaction);
     game.activeFaction = botFaction;
     game.tokens[botFaction] = 40;
     game.tech[botFaction][0] = 1;
+    // The research ladder takes the lowest level first: level the second branch (security / StarLinkedIn) too.
+    game.tech[botFaction][botFaction === "robots" ? 1 : 2] = 1;
     const home = game.bases.find((base) => base.owner === botFaction)!;
     home.rank = 3;
     const unit = game.units.find((entry) => entry.faction === botFaction)!;

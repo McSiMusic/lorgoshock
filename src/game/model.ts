@@ -1,6 +1,6 @@
 export type Faction = "lorgoshki" | "robots";
 export type Terrain = "plain" | "forest" | "mountain" | "water";
-export type UnitKind = "junior" | "middle" | "senior" | "workerBot" | "workerBotV2" | "workerBotV3";
+export type UnitKind = "junior" | "middle" | "senior" | "workerBot" | "workerBotV2" | "workerBotV3" | "virus";
 export const MAP_SIZES = [8, 16, 24] as const;
 export const DEFAULT_MAP_SIZE = 8;
 export type Base = {
@@ -30,6 +30,20 @@ export type Unit = Identity & {
   attacked: boolean;
   coffeeBoostTurn?: number;
   coffeeMovementBoost?: boolean;
+  /** A virus spotted by the enemy stays visible until it leaves its tile. */
+  revealed?: true;
+};
+
+/**
+ * A cable between two cities of one side (a minimum spanning tree over land paths).
+ * `cells` is the land path between the two cities, without the city tiles themselves.
+ */
+export type Cable = {
+  id: string;
+  faction: Faction;
+  baseIds: [string, string];
+  cells: Array<{ x: number; y: number }>;
+  infected?: { faction: Faction; turn: number };
 };
 
 export type CombatEvent = {
@@ -87,6 +101,7 @@ export type GameState = {
   nextEventId: number;
   coffeeBreaks: PoiVisit[];
   coinVisits: PoiVisit[];
+  cables: Cable[];
   pendingProgress?: PendingProgress[];
   /** The bot's own exploration map, one "0"/"1" per tile (row-major). The player's map is `tile.explored`. */
   botExplored?: string;
@@ -115,12 +130,13 @@ export const UNIT_DEFINITIONS: Record<UnitKind, UnitDefinition> = {
   workerBot: { name: "Рабочий робот v1", emoji: "🤖", cost: 3, maxHp: 8, attack: 2.5, defense: 2, move: 1, range: 1, unlockTech: null },
   workerBotV2: { name: "Рабочий робот v2", emoji: "🤖", cost: 5, maxHp: 11, attack: 3.5, defense: 2.5, move: 1, range: 1, unlockTech: { branch: 0, level: 2 } },
   workerBotV3: { name: "Рабочий робот v3", emoji: "🤖", cost: 8, maxHp: 14, attack: 4.5, defense: 3, move: 1, range: 1, unlockTech: { branch: 0, level: 3 } },
+  virus: { name: "Вирус", emoji: "🦠", cost: 6, maxHp: 1, attack: 0, defense: 0, move: 2, range: 1, unlockTech: { branch: 1, level: 1 } },
 };
 
 /** Units each faction can have, in hiring-menu order. */
 export const UNIT_BY_TIER: Record<Faction, UnitKind[]> = {
   lorgoshki: ["junior", "middle", "senior"],
-  robots: ["workerBot", "workerBotV2", "workerBotV3"],
+  robots: ["workerBot", "workerBotV2", "workerBotV3", "virus"],
 };
 
 /** English unit names for the log (UNIT_DEFINITIONS keeps the Russian names). */
@@ -131,6 +147,7 @@ export const UNIT_NAMES_EN: Record<UnitKind, string> = {
   workerBot: "Worker bot v1",
   workerBotV2: "Worker bot v2",
   workerBotV3: "Worker bot v3",
+  virus: "Virus",
 };
 
 /** Grade lines: a unit with enough experience is promoted to the next kind in its line. */
@@ -163,5 +180,8 @@ export type GameCommand =
   | { type: "COFFEE"; unitId: string; reward: "tokens" | "vision" | "movement" | "experience" }
   | { type: "PROMOTE"; unitId: string }
   | { type: "COLLECT_COINS"; unitId: string }
+  | { type: "INFECT"; unitId: string }
+  | { type: "REBOOT"; unitId: string }
+  | { type: "SECURITY_CHECK"; unitId: string }
   | { type: "END_TURN" };
 import type { Identity, LocalizedName } from "./names";

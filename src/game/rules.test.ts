@@ -63,7 +63,7 @@ describe("game rules", () => {
     expect(unitPortraitPath(miroslava)).toBe("game-art/units/mobile-lorgo-junior-woman.png");
     expect(unitArtKey(makeUnit("male"))).toBe("lorgoJuniorMan");
     // Every grade has its own sprite file, and every file exists.
-    const kinds = ["junior", "middle", "senior", "workerBot", "workerBotV2", "workerBotV3"] as const;
+    const kinds = Object.keys(UNIT_DEFINITIONS) as Array<keyof typeof UNIT_DEFINITIONS>;
     const paths = kinds.flatMap((kind) => (["male", "female"] as const).map((gender) => unitPortraitPath({ kind, gender })));
     expect(new Set(kinds.map((kind) => unitPortraitPath({ kind, gender: "male" }))).size).toBe(kinds.length);
     for (const path of paths) expect(existsSync(`public/${path}`)).toBe(true);

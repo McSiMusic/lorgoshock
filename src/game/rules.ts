@@ -5,6 +5,7 @@ import {
   UNIT_DEFINITIONS,
   XP_TO_PROMOTE,
   type Base,
+  type Cable,
   type Faction,
   type GameState,
   type Terrain,
@@ -13,7 +14,7 @@ import {
   type UnitKind,
 } from "./model";
 import { makeCityName, makeIdentity } from "./names";
-import { IMPLEMENTED_TECHNOLOGY_LEVELS } from "./technologies";
+import { IMPLEMENTED_TECHNOLOGY_LEVELS, SECURITY_BRANCH, STARLINKEDIN_BRANCH } from "./technologies";
 import { claimCityTerritory } from "./territory";
 
 export function seededRandom(seed: string): () => number {
@@ -130,7 +131,7 @@ export function canAttack(state: GameState, attacker: Unit, defender: Unit): boo
   return state.status === "running"
     && attacker.faction !== defender.faction && !attacker.attacked
     && UNIT_DEFINITIONS[attacker.kind].attack > 0
-    && isExplored(state, attacker.faction, defender)
+    && isUnitVisibleTo(state, attacker.faction, defender)
     && gridDistance(attacker, defender) <= attackRange(state, attacker);
 }
 
@@ -276,6 +277,7 @@ export function shortestPath(
   start: { x: number; y: number },
   target: { x: number; y: number },
   maxSteps = Number.POSITIVE_INFINITY,
+  blocked: (tile: Tile) => boolean = () => false,
 ): Array<{ x: number; y: number }> | null {
   const queue = [{ ...start }];
   const previous = new Map<string, string | null>([[`${start.x},${start.y}`, null]]);
@@ -299,7 +301,7 @@ export function shortestPath(
       const x = current.x + dx;
       const y = current.y + dy;
       const tile = inBounds(x, y, state.size) ? state.tiles[y * state.size + x] : undefined;
-      if (!inBounds(x, y, state.size) || !tile || (tile.terrain === "water" && !tile.bridge)) continue;
+      if (!inBounds(x, y, state.size) || !tile || (tile.terrain === "water" && !tile.bridge) || blocked(tile)) continue;
       const currentTile = state.tiles[current.y * state.size + current.x];
       const permits = (bridge: Tile["bridge"]) => !bridge || (bridge.axis === "x" ? dy === 0 && Math.abs(dx) === 1 : dx === 0 && Math.abs(dy) === 1);
       if (!permits(currentTile?.bridge)) continue;
@@ -328,13 +330,23 @@ export function canMoveTo(state: GameState, unit: Unit, target: { x: number; y: 
     && (unit.x !== target.x || unit.y !== target.y)
     && gridDistance(unit, target) <= movementRange(state, unit)
     && Boolean(tile && isExplored(state, unit.faction, tile))
-    && !state.units.some((other) => other.x === target.x && other.y === target.y)
+    && canEnter(state, unit, target)
+    // A hidden virus does not block the order: the move stops in front of it (and reveals it).
+    && !state.units.some((other) => other.x === target.x && other.y === target.y && isUnitVisibleTo(state, unit.faction, other))
     && Boolean(shortestPath(state, unit, target, movementRange(state, unit)));
+}
+
+/** A virus may stand only on its own cities' tiles, never on a rival or neutral company. */
+export function canEnter(state: Pick<GameState, "bases">, unit: Pick<Unit, "kind" | "faction">, at: { x: number; y: number }): boolean {
+  if (unit.kind !== "virus") return true;
+  const base = state.bases.find((entry) => entry.x === at.x && entry.y === at.y);
+  return !base || base.owner === unit.faction;
 }
 
 export function hasUnitAction(state: GameState, unit: Unit): boolean {
   if (state.status !== "running" || unit.faction !== state.playerFaction) return false;
   if (state.units.some((target) => canAttack(state, unit, target)) || canPromote(state, unit)) return true;
+  if (canInfect(state, unit) || canReboot(state, unit) || canSecurityCheck(state, unit)) return true;
   if (unit.moved || unit.attacked) return false;
   if (healingAmount(state, unit) > 0) return true;
   if (state.bases.some((base) => base.capture?.unitId === unit.id && base.capture.readyTurn <= state.turn)) return true;
@@ -493,8 +505,10 @@ export function createGame(seed: string, size: number, playerFaction: Faction): 
     nextEventId: 1,
     coffeeBreaks: [],
     coinVisits: [],
+    cables: [],
     status: "running",
   };
+  buildCables(state);
   for (const base of bases) if (base.owner !== null) claimCityTerritory(state, base);
   revealAround(state);
   revealForBot(state);
@@ -520,10 +534,144 @@ export function transferBase(state: GameState, base: Base, faction: Faction, uni
   if (oldOwner === null && faction === "lorgoshki" && state.tech.lorgoshki[0] >= 1) base.rank = Math.max(base.rank, 2);
   base.name = makeCityName(state.seed, `${base.id}:${state.turn}`, faction, state.bases.filter((other) => other.id !== base.id).map((other) => other.name));
   base.progress = 0;
+  // Both networks change: the old owner loses the cables to this city (and their income cut), the new one gains fresh ones.
+  buildCables(state);
   if (faction === state.playerFaction || state.tiles[base.y * state.size + base.x]?.visible) {
     logEvent(state, `${unit.name.ru} открывает «${base.name.ru}».`, `${unit.name.en} opens ${base.name.en}.`);
   }
   if (oldOwner && oldOwner !== faction && !state.bases.some((item) => item.owner === oldOwner)) {
     state.status = faction === state.playerFaction ? "won" : "lost";
   }
+}
+
+// ---------------------------------------------------------------------------
+// Cables, viruses and the security team (stage 3)
+
+/** Whether `faction` sees `unit`. A virus is hidden from the enemy unless it stands on its own city or was spotted. */
+/** A virus outside its own city that has not been spotted: hidden from the enemy regardless of fog. */
+export function isStealthed(state: Pick<GameState, "bases">, unit: Pick<Unit, "x" | "y" | "faction" | "kind" | "revealed">): boolean {
+  return unit.kind === "virus" && !unit.revealed
+    && !state.bases.some((base) => base.x === unit.x && base.y === unit.y && base.owner === unit.faction);
+}
+
+export function isUnitVisibleTo(
+  state: Pick<GameState, "tiles" | "size" | "playerFaction" | "botExplored" | "bases">,
+  faction: Faction,
+  unit: Pick<Unit, "x" | "y" | "faction" | "kind" | "revealed">,
+): boolean {
+  if (unit.faction === faction) return true;
+  if (isStealthed(state, unit)) return false;
+  return isExplored(state, faction, unit);
+}
+
+/** Cables are laid over land and bridges but never over mountains. */
+export const isCableBlocked = (tile: Tile): boolean => tile.terrain === "mountain";
+
+const compareIds = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Rebuilds both sides' cables: a minimum spanning tree over land paths between each side's cities
+ * that go around mountains (ties broken by city ids). Infection carries over to a cable whose pair of cities is still linked.
+ */
+export function buildCables(state: GameState): void {
+  const previous = new Map((state.cables ?? []).map((cable) => [cable.id, cable]));
+  const cables: Cable[] = [];
+  for (const faction of ["lorgoshki", "robots"] as const) {
+    const owned = state.bases.filter((base) => base.owner === faction).sort((a, b) => compareIds(a.id, b.id));
+    const edges: Array<{ a: Base; b: Base; path: Array<{ x: number; y: number }> }> = [];
+    for (let i = 0; i < owned.length; i++) {
+      for (let j = i + 1; j < owned.length; j++) {
+        const path = shortestPath(state, owned[i], owned[j], Number.POSITIVE_INFINITY, isCableBlocked);
+        if (path) edges.push({ a: owned[i], b: owned[j], path });
+      }
+    }
+    edges.sort((x, y) => x.path.length - y.path.length || compareIds(x.a.id, y.a.id) || compareIds(x.b.id, y.b.id));
+    const parent = new Map(owned.map((base) => [base.id, base.id]));
+    const root = (id: string): string => {
+      let current = id;
+      while (parent.get(current) !== current) current = parent.get(current)!;
+      return current;
+    };
+    for (const { a, b, path } of edges) {
+      const ra = root(a.id), rb = root(b.id);
+      if (ra === rb) continue;
+      parent.set(ra, rb);
+      const id = `${faction}:${a.id}:${b.id}`;
+      const infected = previous.get(id)?.infected;
+      cables.push({ id, faction, baseIds: [a.id, b.id], cells: path.slice(0, -1), ...(infected ? { infected } : {}) });
+    }
+  }
+  state.cables = cables;
+}
+
+/** Cables (of any side) passing through a tile. */
+export function cablesAt(state: Pick<GameState, "cables">, at: { x: number; y: number }): Cable[] {
+  return state.cables.filter((cable) => cable.cells.some((cell) => cell.x === at.x && cell.y === at.y));
+}
+
+/** Income cut of an infected cable: 50% with StarLinkedIn 1, 75% from level 2. */
+export function cableCut(state: Pick<GameState, "tech">, infector: Faction): number {
+  return state.tech[infector][STARLINKEDIN_BRANCH] >= 2 ? 0.75 : 0.5;
+}
+
+/** A city's income cut: the strongest of its infected cables (cuts do not add up). */
+export function incomeCut(state: Pick<GameState, "cables" | "tech">, base: Base): number {
+  let cut = 0;
+  for (const cable of state.cables) {
+    if (cable.infected && cable.faction === base.owner && cable.baseIds.includes(base.id)) cut = Math.max(cut, cableCut(state, cable.infected.faction));
+  }
+  return cut;
+}
+
+/** Tokens a city brings at the end of its owner's turn, after an infected-cable cut (rounded down). */
+export function cityIncome(state: Pick<GameState, "cables" | "tech">, base: Base): number {
+  return Math.floor(incomeForRank(base.rank) * (1 - incomeCut(state, base)));
+}
+
+/** Security team level: only Lorgoshki have this branch. */
+export function securityLevel(state: Pick<GameState, "tech">, faction: Faction): number {
+  return faction === "lorgoshki" ? state.tech.lorgoshki[SECURITY_BRANCH] : 0;
+}
+
+/** Distance (Chebyshev) from a unit to the nearest enemy virus, or null if there is none. */
+function nearestVirus(state: Pick<GameState, "units">, unit: Unit): number | null {
+  let best: number | null = null;
+  for (const other of state.units) {
+    if (other.kind !== "virus" || other.faction === unit.faction) continue;
+    const distance = gridDistance(unit, other);
+    if (best === null || distance < best) best = distance;
+  }
+  return best;
+}
+
+/** Security team 1+: whether a virus is within 3 tiles of the unit. */
+export function virusWarning(state: Pick<GameState, "units" | "tech">, unit: Unit): boolean {
+  if (securityLevel(state, unit.faction) < 1) return false;
+  const distance = nearestVirus(state, unit);
+  return distance !== null && distance <= 3;
+}
+
+/** Security team 2+: exact distance to the nearest virus (null without the technology or without viruses). */
+export function nearestVirusDistance(state: Pick<GameState, "units" | "tech">, unit: Unit): number | null {
+  return securityLevel(state, unit.faction) < 2 ? null : nearestVirus(state, unit);
+}
+
+/** Radius of the security check (security team 3). */
+export const SECURITY_CHECK_RADIUS = 3;
+
+export function canInfect(state: GameState, unit: Unit): boolean {
+  return state.status === "running" && unit.kind === "virus" && unit.faction === state.activeFaction
+    // A unit that has not moved this turn has stood on its tile since an earlier turn: that is the "wait a turn".
+    && !unit.moved && !unit.attacked
+    && cablesAt(state, unit).some((cable) => cable.faction !== unit.faction && !cable.infected);
+}
+
+export function canReboot(state: GameState, unit: Unit): boolean {
+  return state.status === "running" && unit.kind !== "virus" && unit.faction === state.activeFaction && !unit.attacked
+    && cablesAt(state, unit).some((cable) => cable.faction === unit.faction && cable.infected);
+}
+
+export function canSecurityCheck(state: GameState, unit: Unit): boolean {
+  return state.status === "running" && unit.faction === state.activeFaction && !unit.attacked
+    && securityLevel(state, unit.faction) >= 3;
 }

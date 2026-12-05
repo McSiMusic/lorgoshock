@@ -3,18 +3,25 @@ import { UNIT_BY_TIER, UNIT_DEFINITIONS, type GameState } from "./model";
 import { revealForBot } from "./rules";
 import { claimCityTerritory } from "./territory";
 
-/** v2: grades and experience (stage 2). Older saves are dropped, not migrated. */
-export const SAVE_KEY = "lorgoshock-save-v2";
-export const LEGACY_SAVE_KEYS = ["lorgoshock-save-v1"] as const;
+/** v3: cables and viruses (stage 3). Older saves are dropped, not migrated. */
+export const SAVE_KEY = "lorgoshock-save-v3";
+export const LEGACY_SAVE_KEYS = ["lorgoshock-save-v1", "lorgoshock-save-v2"] as const;
 const faction = z.enum(["lorgoshki", "robots"]);
 const name = z.object({ en: z.string().min(1), ru: z.string().min(1) });
 const position = { x: z.number().int().nonnegative(), y: z.number().int().nonnegative() };
 const unit = z.object({
   id: z.string().min(1), name, gender: z.enum(["male", "female"]), ...position, faction,
-  kind: z.enum(["junior", "middle", "senior", "workerBot", "workerBotV2", "workerBotV3"]),
+  kind: z.enum(["junior", "middle", "senior", "workerBot", "workerBotV2", "workerBotV3", "virus"]),
   homeBaseId: z.string().nullable(), hp: z.number().positive(), xp: z.number().int().nonnegative(), moved: z.boolean(), attacked: z.boolean(),
   coffeeBoostTurn: z.number().int().positive().optional(),
   coffeeMovementBoost: z.boolean().optional(),
+  revealed: z.literal(true).optional(),
+});
+const visit = z.object({ ...position, unitId: z.string(), readyTurn: z.number().int().positive() });
+const cable = z.object({
+  id: z.string().min(1), faction, baseIds: z.tuple([z.string().min(1), z.string().min(1)]),
+  cells: z.array(z.object(position)),
+  infected: z.object({ faction, turn: z.number().int().positive() }).optional(),
 });
 const base = z.object({
   id: z.string().min(1), name, ...position, owner: faction.nullable(), rank: z.number().int().min(1).max(4),
@@ -41,7 +48,8 @@ export const savedGameSchema: z.ZodType<GameState> = z.object({
   logs: z.array(z.object({ id: z.number().int().positive(), en: z.string(), ru: z.string() })),
   nextEventId: z.number().int().positive(),
   coffeeBreaks: z.array(z.object({ ...position, unitId: z.string(), readyTurn: z.number().int().positive() })),
-  coinVisits: z.array(z.object({ ...position, unitId: z.string(), readyTurn: z.number().int().positive() })).default([]),
+  coinVisits: z.array(visit),
+  cables: z.array(cable),
   pendingProgress: z.array(z.object({ id: z.number().int().positive(), ...position, baseId: z.string(), faction, cost: z.number().int().nonnegative(), progress: z.number().int().positive() })).optional(),
   botExplored: z.string().regex(/^[01]*$/).optional(),
   status: z.literal("running"),
@@ -55,6 +63,8 @@ export const savedGameSchema: z.ZodType<GameState> = z.object({
       && (unit.homeBaseId === null || state.bases.some((base) => base.id === unit.homeBaseId && base.owner === unit.faction)))
     && state.coffeeBreaks.every((coffee) => coffee.x < state.size && coffee.y < state.size)
     && state.coinVisits.every((visit) => visit.x < state.size && visit.y < state.size)
+    && state.cables.every((cable) => cable.baseIds.every((id) => state.bases.some((base) => base.id === id && base.owner === cable.faction))
+      && cable.cells.every((cell) => cell.x < state.size && cell.y < state.size))
     && (state.pendingProgress ?? []).every((entry) => entry.x < state.size && entry.y < state.size
       && entry.id < state.nextEventId && state.bases.some((base) => base.id === entry.baseId))
     && new Set((state.pendingProgress ?? []).map((entry) => entry.id)).size === (state.pendingProgress ?? []).length

@@ -71,11 +71,12 @@ describe("game worker commands", () => {
     expect(response.events).toEqual([]);
   });
 
-  it("restores saves from before coin visits were introduced", async () => {
+  it("rejects saves from before cables were introduced (old saves are dropped, not migrated)", async () => {
     const worker = await createWorker();
-    const state = worker.send({ type: "START", seed: "legacy-coins", size: 16, faction: "lorgoshki" }).state!;
-    const { coinVisits: _coinVisits, ...legacy } = state;
-    expect(savedGameSchema.parse(legacy).coinVisits).toEqual([]);
+    const state = worker.send({ type: "START", seed: "legacy-cables", size: 16, faction: "lorgoshki" }).state!;
+    const { cables: _cables, ...legacy } = state;
+    expect(savedGameSchema.safeParse(legacy).success).toBe(false);
+    expect(savedGameSchema.safeParse(state).success).toBe(true);
   });
 
   it("preserves first-claimed territory through capture, expansion and save restore", async () => {
@@ -694,8 +695,9 @@ describe("game worker commands", () => {
     expect(worker.send({ type: "RESEARCH", branch: 0 }).type).toBe("STATE");
     expect(worker.send({ type: "RESEARCH", branch: 0 }).type).toBe("STATE");
     expect(worker.send({ type: "RESEARCH", branch: 0 }).type).toBe("ERROR");
+    // Delivery is not implemented yet; the security team (branch 2) is.
     expect(worker.send({ type: "RESEARCH", branch: 1 }).type).toBe("ERROR");
-    expect(worker.send({ type: "RESEARCH", branch: 2 }).type).toBe("ERROR");
+    expect(worker.send({ type: "RESEARCH", branch: 2 }).type).toBe("STATE");
     const base = game.bases.find((city) => city.owner === null)!;
     const unit = game.units[0];
     Object.assign(unit, { x: base.x, y: base.y });

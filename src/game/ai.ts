@@ -1,10 +1,19 @@
 import { createSession, emptyEvents, type EngineEvents, type EngineOptions, type EngineSession, type PlayCommand } from "./engine";
-import { UNIT_BY_TIER, UNIT_DEFINITIONS, type Faction, type GameState } from "./model";
-import { availableTechnologyLevels, canAttack, canHarvest, canPromote, cityCapacity, cityOccupancy, damage, gridDistance, hireCost, isExplored, isUnitUnlocked, movementRange, resourceCost, shortestPath, xpToPromote } from "./rules";
+import { UNIT_BY_TIER, UNIT_DEFINITIONS, type Cable, type Faction, type GameState, type Unit } from "./model";
+import {
+  availableTechnologyLevels, canAttack, canEnter, canHarvest, canInfect, canMoveTo, canPromote, canReboot, canSecurityCheck,
+  cityCapacity, cityOccupancy, damage, gridDistance, hireCost, incomeForRank, isExplored, isUnitUnlocked, isUnitVisibleTo,
+  movementRange, resourceCost, shortestPath, virusWarning, xpToPromote,
+} from "./rules";
 import { researchCost } from "./technologies";
 
-/** The branch each faction researches first: it unlocks hiring higher grades. */
-const RESEARCH_BRANCH: Record<Faction, number> = { lorgoshki: 0, robots: 0 };
+/**
+ * Research ladder per faction: the lowest level first, ties in this order.
+ * Lorgoshki: Networking (grades) and the security team; Robots: Construction (grades) and StarLinkedIn (viruses).
+ */
+const RESEARCH_BRANCHES: Record<Faction, number[]> = { lorgoshki: [0, 2], robots: [0, 1] };
+/** At most this many viruses at once (and one per two known enemy cables). */
+const MAX_VIRUSES = 2;
 /** Tokens the AI keeps after researching. */
 const RESEARCH_RESERVE = 3;
 
@@ -40,6 +49,8 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
     return true;
   };
   const unitAt = (x: number, y: number) => game.units.find((unit) => unit.x === x && unit.y === y);
+  /** A unit the AI can see on a tile (hidden enemy viruses are not seen: stepping on one is resolved by the engine). */
+  const seenUnitAt = (x: number, y: number) => game.units.find((unit) => unit.x === x && unit.y === y && isUnitVisibleTo(game, faction, unit));
   const baseAt = (x: number, y: number) => game.bases.find((base) => base.x === x && base.y === y);
   const bot = faction;
   const known = (at: { x: number; y: number }) => isExplored(game, bot, at);
@@ -87,17 +98,46 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
     if (base.capture || unitAt(base.x, base.y) || cityOccupancy(game, base) >= cityCapacity(base)) continue;
     const available = UNIT_BY_TIER[bot].filter((kind) => isUnitUnlocked(game, bot, kind)
       && hireCost(game, bot, kind) <= game.tokens[bot]);
-    const kind = available[available.length - 1];
+    const viruses = game.units.filter((unit) => unit.faction === bot && unit.kind === "virus").length;
+    const wantVirus = available.includes("virus") && targetCables().length > 0
+      && viruses < Math.min(MAX_VIRUSES, Math.ceil(targetCables().length / 2));
+    const kind = wantVirus ? "virus" : available.filter((candidate) => candidate !== "virus").at(-1);
     if (kind) exec({ type: "HIRE", baseId: base.id, kind });
   }
-  // Surplus tokens go into the grade technology (Networking / Construction).
-  const branch = RESEARCH_BRANCH[bot];
-  if (game.tech[bot][branch] < availableTechnologyLevels(bot, branch)
-    && game.tokens[bot] >= researchCost(game.tech[bot][branch]) + RESEARCH_RESERVE) exec({ type: "RESEARCH", branch });
+  // Surplus tokens go into technologies: the lowest level of the faction's ladder first.
+  const branch = RESEARCH_BRANCHES[bot]
+    .filter((candidate) => game.tech[bot][candidate] < availableTechnologyLevels(bot, candidate))
+    .sort((a, b) => game.tech[bot][a] - game.tech[bot][b])[0];
+  if (branch !== undefined && game.tokens[bot] >= researchCost(game.tech[bot][branch]) + RESEARCH_RESERVE) exec({ type: "RESEARCH", branch });
 
-  const enemyUnits = game.units.filter((unit) => unit.faction !== bot && known(unit));
+  for (const virus of game.units.filter((unit) => unit.faction === bot && unit.kind === "virus")) playVirus(virus);
+  if (game.status !== "running") return { commands, rejected };
+
+  // Own infected cables: the nearest free unit goes to reboot each of them.
+  const rebooters = new Map<string, Array<{ x: number; y: number }>>();
+  for (const cable of game.cables.filter((entry) => entry.faction === bot && entry.infected)) {
+    const cells = cable.cells.filter((cell) => !seenUnitAt(cell.x, cell.y) || seenUnitAt(cell.x, cell.y)?.faction === bot);
+    const nearest = game.units
+      .filter((unit) => unit.faction === bot && unit.kind !== "virus" && !rebooters.has(unit.id))
+      .map((unit) => ({ unit, distance: Math.min(...cells.map((cell) => gridDistance(cell, unit))) }))
+      .sort((a, b) => a.distance - b.distance)[0];
+    if (nearest && cells.length && nearest.distance <= 6) rebooters.set(nearest.unit.id, cells);
+  }
+  let securityChecked = false;
+
+  const enemyUnits = game.units.filter((unit) => unit.faction !== bot && isUnitVisibleTo(game, bot, unit));
   const targets = game.bases.filter((base) => base.owner !== bot && known(base));
-  for (const unit of game.units.filter((candidate) => candidate.faction === bot)) {
+  for (const unit of game.units.filter((candidate) => candidate.faction === bot && candidate.kind !== "virus")) {
+    if (!game.units.includes(unit) || game.status !== "running") continue;
+    // A spotted virus first: it has 1 HP and hides again as soon as it moves.
+    const spotted = enemyUnits.find((enemy) => enemy.kind === "virus" && game.units.includes(enemy) && canAttack(game, unit, enemy));
+    if (spotted && exec({ type: "ATTACK", unitId: unit.id, x: spotted.x, y: spotted.y })) continue;
+    if (canReboot(game, unit) && exec({ type: "REBOOT", unitId: unit.id })) continue;
+    if (!securityChecked && canSecurityCheck(game, unit) && virusWarning(game, unit) && !unit.moved
+      && exec({ type: "SECURITY_CHECK", unitId: unit.id })) {
+      securityChecked = true;
+      continue;
+    }
     // A promotion heals: a healthy unit is promoted right away, a wounded one after its attack.
     if (canPromote(game, unit) && unit.hp >= UNIT_DEFINITIONS[unit.kind].maxHp) exec({ type: "PROMOTE", unitId: unit.id });
     let bestScore = -Infinity;
@@ -131,7 +171,7 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
       const candidates = game.tiles
         .filter((tile) => gridDistance(tile, unit) > 0
           && gridDistance(tile, unit) <= movementRange(game, unit)
-          && known(tile) && !unitAt(tile.x, tile.y))
+          && known(tile) && !seenUnitAt(tile.x, tile.y))
         .map((tile) => {
           const path = shortestPath(game, unit, tile, movementRange(game, unit));
           if (!path?.length) return null;
@@ -140,7 +180,14 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
             ? Math.min(...targets.map((target) => gridDistance(target, tile)))
             : unknownTiles.length ? Math.min(...unknownTiles.map((target) => gridDistance(target, tile))) : 0;
           const targetBase = baseAt(tile.x, tile.y);
-          const score = (targetBase && targetBase.owner !== bot ? 18 : 0)
+          const rebootCells = rebooters.get(unit.id);
+          const ownCable = game.cables.some((cable) => cable.faction === bot && cable.cells.some((cell) => cell.x === tile.x && cell.y === tile.y));
+          const score = rebootCells
+            // Rebooter: head for the infected cable instead of the usual targets.
+            ? (rebootCells.some((cell) => cell.x === tile.x && cell.y === tile.y) ? 30 : 0) - Math.min(...rebootCells.map((cell) => gridDistance(cell, tile))) * 3
+            : (targetBase && targetBase.owner !== bot ? 18 : 0)
+            // Security warning: a virus sits within 3 tiles, most likely on one of our cables — step there to bump into it.
+            + (ownCable && virusWarning(game, unit) ? 6 : 0)
             + (tile.poi && !tile.poiClaimed ? 7 : 0)
             + (revealsUnknown(tile) ? 4 : 0)
             - distanceToBase * 1.8
@@ -163,6 +210,44 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
     if (game.units.includes(unit) && game.status === "running" && canPromote(game, unit)) exec({ type: "PROMOTE", unitId: unit.id });
   }
   return { commands, rejected };
+
+  /** Enemy cables the AI knows of (at least one explored tile) that are not infected yet. */
+  function targetCables(): Cable[] {
+    return game.cables.filter((cable) => cable.faction !== bot && !cable.infected && cable.cells.some((cell) => known(cell)));
+  }
+
+  /** Virus: infect when ready, hide when spotted next to an enemy, otherwise sneak to the most valuable known enemy cable. */
+  function playVirus(virus: Unit): void {
+    if (game.status !== "running" || !game.units.includes(virus)) return;
+    if (canInfect(game, virus)) {
+      exec({ type: "INFECT", unitId: virus.id });
+      return;
+    }
+    if (virus.moved || virus.attacked) return;
+    const seenEnemies = game.units.filter((unit) => unit.faction !== bot && isUnitVisibleTo(game, bot, unit));
+    const threatened = virus.revealed && seenEnemies.some((enemy) => gridDistance(enemy, virus) <= 2);
+    if (game.coffeeBreaks.some((visit) => visit.unitId === virus.id) || game.coinVisits.some((visit) => visit.unitId === virus.id)) return;
+    const cityValue = (cable: Cable) => cable.baseIds.reduce((sum, id) => sum + incomeForRank(game.bases.find((base) => base.id === id)?.rank ?? 1), 0);
+    const goals = targetCables().flatMap((cable) => cable.cells
+      .filter((cell) => known(cell) && canEnter(game, virus, cell) && (!seenUnitAt(cell.x, cell.y) || seenUnitAt(cell.x, cell.y) === virus))
+      .map((cell) => ({ cell, value: cityValue(cable) })));
+    const range = movementRange(game, virus);
+    const options = game.tiles
+      .filter((tile) => gridDistance(tile, virus) > 0 && gridDistance(tile, virus) <= range && known(tile) && !seenUnitAt(tile.x, tile.y)
+        && canMoveTo(game, virus, tile))
+      .map((tile) => {
+        const nearEnemy = seenEnemies.filter((enemy) => gridDistance(enemy, tile) <= 1).length;
+        const goal = goals.find((entry) => entry.cell.x === tile.x && entry.cell.y === tile.y);
+        const distance = goals.length ? Math.min(...goals.map((entry) => gridDistance(entry.cell, tile) * 2 - entry.value * 0.5))
+          : unknownTiles.length ? Math.min(...unknownTiles.map((entry) => gridDistance(entry, tile))) : 0;
+        const score = (goal ? 25 + goal.value : 0) - distance - nearEnemy * (threatened ? 20 : 4)
+          + (threatened ? Math.min(...seenEnemies.map((enemy) => gridDistance(enemy, tile))) * 5 : 0)
+          + (tile.poi && !tile.poiClaimed ? 3 : 0);
+        return { tile, score };
+      })
+      .sort((a, b) => b.score - a.score);
+    if (options[0]) exec({ type: "MOVE", unitId: virus.id, x: options[0].tile.x, y: options[0].tile.y });
+  }
 }
 
 /** Pure wrapper: plays the AI's actions for the active side on a copy of the state. Does not end the turn. */

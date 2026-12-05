@@ -12,6 +12,7 @@ export const UNIT_ART_FILES = {
   robotWorkerV1: "units/mobile-robot-worker-v1.png",
   robotWorkerV2: "units/mobile-robot-worker-v2.png",
   robotWorkerV3: "units/mobile-robot-worker-v3.png",
+  robotVirus: "units/mobile-robot-virus.png",
 } as const;
 
 export type UnitArtKey = keyof typeof UNIT_ART_FILES;
@@ -22,6 +23,7 @@ export function unitArtKey(unit: Pick<Unit, "kind" | "gender">): UnitArtKey {
     case "workerBot": return "robotWorkerV1";
     case "workerBotV2": return "robotWorkerV2";
     case "workerBotV3": return "robotWorkerV3";
+    case "virus": return "robotVirus";
     case "junior": return female ? "lorgoJuniorWoman" : "lorgoJuniorMan";
     case "middle": return female ? "lorgoMiddleWoman" : "lorgoMiddleMan";
     case "senior": return female ? "lorgoSeniorWoman" : "lorgoSeniorMan";

@@ -11,7 +11,7 @@ const CONTENT = {
     title: "Win the talent war.",
     intro: "Build a thriving company, explore the map, and outplay the rival corporation. Every turn is a chance to grow, recruit, or make a bold move.",
     mapSizes: "MAP SIZES · 8×8 · 16×16 · 24×24",
-    roadmap: "Coming next: cables, viruses, couriers and a “Sell yourself” mini-game. Not in the game yet — the roadmap is still in a sync meeting.",
+    roadmap: "Coming next: couriers and a “Sell yourself” mini-game. Not in the game yet — the roadmap is still in a sync meeting.",
     roadmapLink: "Spec (in Russian)",
     goal: "Your objective",
     goalText: "Take over every rival company. If the opponent loses its last company, the game is yours. Neutral startups are useful stepping stones, but not required for victory.",
@@ -44,7 +44,14 @@ const CONTENT = {
     battleText: "Units can move and attack once per turn. Attacking first ends that unit’s movement; moving first still allows one attack. Healing, collecting coins, choosing a coffee bonus, and taking over a company use the unit’s action. Damage depends on the attacker's attack and the defender's defense, both scaled by remaining health; forests, mountains and your own company reduce damage by 25%. A surviving defender in range strikes back.",
     fogText: "Units reveal nearby tiles; mountains extend a unit’s sight. Explored areas remain known, but only nearby areas stay visible. The rival AI plays by the same fog: it only knows what it has explored.",
     tech: "Research and adapt",
-    techText: "Research costs 5, 10, then 15 tokens per branch level. Lorgoshki Networking: neutral companies are taken over at level 2, then Mid-level and Senior hiring. Robot Construction: +1 defense (IP68), then Worker bot v2 and v3. Other branches are visible in the tree but not available yet.",
+    techText: "Research costs 5, 10, then 15 tokens per branch level. Lorgoshki Networking: neutral companies are taken over at level 2, then Mid-level and Senior hiring. Robot Construction: +1 defense (IP68), then Worker bot v2 and v3. Robot StarLinkedIn: virus hiring with a 50% income cut, then 75%, then 2 damage per turn to enemies on infected cables. Lorgoshki Security: a “!” when a virus is within 3 tiles, then the distance to the nearest one, then a security check. Other branches are visible in the tree but not available yet.",
+    sabotage: "Cables and viruses",
+    cables: "Cables",
+    cablesText: "Each side's cities are linked by the shortest land cables around mountains (N−1 for N cities). Your cables are always visible; enemy ones on explored tiles. An infected cable cuts the income of the cities at its ends by 50% (75% with StarLinkedIn 2); several infected cables don't stack.",
+    virus: "Robot virus",
+    virusText: "Invisible to the enemy outside its own city; can't attack or enter other companies. Ends its move on an enemy cable, waits a turn, then Infect — and again if the cable gets rebooted while it stays. Your own hidden virus is drawn translucent. Anyone who walks into it stops one tile short and exposes it; an exposed virus hides again only after it moves. It can also take coffee (no XP) and blet-coins.",
+    security: "Fixing it",
+    securityText: "Stand on your infected cable and press Reboot — have you tried turning it off and on again? Works after moving, spends the action. Lorgoshki Security warns about viruses nearby, then shows the distance, and its check exposes viruses within 3 tiles.",
     extras: "Small stops, big advantages",
     coffee: "Coffee shops",
     coffeeText: "Wait until the next turn, then choose a bonus: +8 tokens, reveal a radius of 4 around the shop, permanent double movement for that unit, or +1 XP (not on the top grade).",
@@ -60,7 +67,7 @@ const CONTENT = {
     title: "Выиграй битву за таланты.",
     intro: "Развивай успешные компании, исследуй карту и переиграй корпорацию-соперника. Каждый ход — шанс вырасти, нанять команду или рискнуть.",
     mapSizes: "РАЗМЕРЫ КАРТЫ · 8×8 · 16×16 · 24×24",
-    roadmap: "Дальше в планах: кабели, вирусы, курьеры и мини-игра «Продай себя». В игре этого пока нет — роадмап ещё на созвоне.",
+    roadmap: "Дальше в планах: курьеры и мини-игра «Продай себя». В игре этого пока нет — роадмап ещё на созвоне.",
     roadmapLink: "Спецификация",
     goal: "Твоя цель",
     goalText: "Захвати все компании соперника. Если у врага не осталось компаний — ты победил. Свободные стартапы помогают расти, но для победы захватывать их необязательно.",
@@ -93,7 +100,14 @@ const CONTENT = {
     battleText: "Юнит может переместиться и атаковать по одному разу за ход. Атака до движения лишает его перемещения; после движения он всё ещё может атаковать. Лечение, сбор монет, кофе-бонус и захват компании расходуют действие. Урон зависит от атаки нападающего и защиты цели, обе пропорциональны оставшемуся здоровью; лес, горы и своя компания снижают урон на 25%. Выживший защитник в радиусе бьёт в ответ.",
     fogText: "Юниты открывают местность рядом с собой; с горы обзор увеличивается. Исследованные области остаются известными, но видны только клетки рядом с твоими силами. ИИ соперника играет в том же тумане: он знает только то, что сам разведал.",
     tech: "Исследуй и адаптируйся",
-    techText: "Исследования стоят 5, 10 и 15 токенов за уровни ветки. Нетворкинг Лоргошек: нейтральные компании достаются на 2-м уровне, затем найм Мидла и Сеньора. Конструкция Роботов: +1 к защите (IP68), затем роботы v2 и v3. Остальные ветки видны в дереве, но пока недоступны.",
+    techText: "Исследования стоят 5, 10 и 15 токенов за уровни ветки. Нетворкинг Лоргошек: нейтральные компании достаются на 2-м уровне, затем найм Мидла и Сеньора. Конструкция Роботов: +1 к защите (IP68), затем роботы v2 и v3. StarLinkedIn Роботов: найм вируса и урезание дохода на 50%, затем 75%, затем 2 урона за ход врагам на заражённых кабелях. Служба безопасности Лоргошек: «!» при вирусе в радиусе 3, затем расстояние до ближайшего, затем проверка безопасности. Остальные ветки видны в дереве, но пока недоступны.",
+    sabotage: "Кабели и вирусы",
+    cables: "Кабели",
+    cablesText: "Города одной стороны связаны кратчайшими сухопутными кабелями в обход гор (N−1 на N городов). Свои кабели видны всегда, вражеские — на исследованных клетках. Заражённый кабель урезает доход городов на его концах на 50% (75% со StarLinkedIn 2); несколько заражений не складываются.",
+    virus: "Вирус Роботов",
+    virusText: "Невидим для противника вне своего города, не атакует и не заходит в чужие компании. Заканчивает ход на вражеском кабеле, ждёт ход и нажимает «Заразить» — и снова, если кабель перезагрузили, а вирус остался на месте. Своего скрытого вируса ты видишь полупрозрачным. Кто наступит на вирус, останавливается за клетку до него и обнаруживает его; обнаруженный вирус прячется снова, только сдвинувшись с места. Ещё берёт кофе (кроме опыта) и blet-коины.",
+    security: "Как чинить",
+    securityText: "Встань на свой заражённый кабель и нажми «Перезагрузить» — пробовали выключить и включить? Можно после движения, тратит действие. Служба безопасности Лоргошек предупреждает о вирусе рядом, затем показывает расстояние, а её проверка обнаруживает вирусы в радиусе 3.",
     extras: "Остановки с бонусом",
     coffee: "Кофейни",
     coffeeText: "Дождись следующего хода и выбери бонус: +8 токенов, обзор радиусом 4 вокруг кофейни, постоянное удвоение скорости юнита или +1 опыт (кроме последнего грейда).",
@@ -179,6 +193,13 @@ export default function RulesContent({ language, assetPrefix = "./", onClose }: 
           <div className="rules-extra"><strong>{content.treasury}</strong><p>{content.treasuryText}</p></div>
           <div className="rules-extra"><strong>{content.bridge}</strong><p>{content.bridgeText}</p></div>
         </div>
+      </section>
+
+      <section className="rules-section">
+        <div className="rules-section-heading"><span>09</span><div><h2>{content.sabotage}</h2></div></div>
+        <div className="rules-extra"><strong>{content.cables}</strong><p>{content.cablesText}</p></div>
+        <div className="rules-extra"><strong>{content.virus}</strong><p>{content.virusText}</p></div>
+        <div className="rules-extra"><strong>{content.security}</strong><p>{content.securityText}</p></div>
       </section>
       <footer className="rules-cta">
         <span>{content.close}</span>

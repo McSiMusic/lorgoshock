@@ -3,7 +3,7 @@ import { createSession, type EngineSession, type PlayCommand } from "./engine";
 import { checkInvariants } from "./invariants";
 import { UNIT_BY_TIER, type Faction, type GameState, type UnitKind } from "./model";
 import { clearEvents, type Replay } from "./replay";
-import { createGame } from "./rules";
+import { cityIncome, createGame, incomeForRank } from "./rules";
 
 export const SNAPSHOT_TURNS = [10, 20, 40] as const;
 export type Snapshot = Record<Faction, { tokens: number; bases: number; units: number }>;
@@ -23,6 +23,8 @@ export type GameResult = {
   actions: Record<Faction, Partial<Record<PlayCommand["type"], number>>>;
   damageByKind: Partial<Record<UnitKind, number>>;
   killsByKind: Partial<Record<UnitKind, number>>;
+  /** Cables and viruses: income lost to infected cables per victim side, and how often viruses were spotted. */
+  sabotage: { incomeLost: Record<Faction, number>; income: Record<Faction, number>; virusesRevealed: number };
   rejected: number;
   violations: string[];
   replay?: Replay;
@@ -65,6 +67,7 @@ export function playGame(options: GameOptions): GameResult {
     seed: options.seed, size: options.size, playerFaction, winner: null, turns: 0, snapshots: {},
     hires: { lorgoshki: {}, robots: {} }, promotions: {}, tech: { lorgoshki: [0, 0, 0], robots: [0, 0, 0] },
     actions: { lorgoshki: {}, robots: {} }, damageByKind: {}, killsByKind: {}, rejected: 0, violations: [], ms: 0,
+    sabotage: { incomeLost: { lorgoshki: 0, robots: 0 }, income: { lorgoshki: 0, robots: 0 }, virusesRevealed: 0 },
   };
   const commands: PlayCommand[] = [];
   const base = createSession(state, {
@@ -76,7 +79,7 @@ export function playGame(options: GameOptions): GameResult {
     },
   });
   const check = (label: string) => {
-    for (const issue of checkInvariants(state, { roundTrip: label === "END_TURN" && state.activeFaction === state.playerFaction })) {
+    for (const issue of checkInvariants(state, { roundTrip: label === "END_TURN" && state.activeFaction === state.playerFaction, cableSync: label === "END_TURN" })) {
       if (result.violations.length < 50) result.violations.push(`${options.seed} ${label}: ${issue}`);
     }
   };
@@ -84,7 +87,15 @@ export function playGame(options: GameOptions): GameResult {
     state, events: base.events,
     exec(command) {
       const actor = state.activeFaction;
+      const revealedBefore = new Set(state.units.filter((unit) => unit.revealed).map((unit) => unit.id));
+      if (command.type === "END_TURN") {
+        for (const city of state.bases.filter((entry) => entry.owner === actor)) {
+          result.sabotage.income[actor] += incomeForRank(city.rank);
+          result.sabotage.incomeLost[actor] += incomeForRank(city.rank) - cityIncome(state, city);
+        }
+      }
       const outcome = base.exec(command);
+      result.sabotage.virusesRevealed += state.units.filter((unit) => unit.revealed && !revealedBefore.has(unit.id)).length;
       if (outcome.ok) {
         if (options.record) commands.push(command);
         const counts = result.actions[actor];
