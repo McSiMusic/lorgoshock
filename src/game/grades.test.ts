@@ -181,9 +181,9 @@ describe("AI and grades", () => {
     game.activeFaction = botFaction;
     game.tokens[botFaction] = 40;
     game.tech[botFaction][0] = 1;
-    // The research ladder takes the lowest level first: level the other branches (delivery, security / StarLinkedIn) too.
+    // The research ladder takes the lowest level first: level the other branches (delivery, security / StarLinkedIn, social) too.
     game.tech[botFaction][1] = 1;
-    if (botFaction === "lorgoshki") game.tech[botFaction][2] = 1;
+    game.tech[botFaction][2] = 1;
     const home = game.bases.find((base) => base.owner === botFaction)!;
     home.rank = 3;
     const unit = game.units.find((entry) => entry.faction === botFaction)!;

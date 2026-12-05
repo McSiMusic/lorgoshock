@@ -6,7 +6,7 @@ import { DEFAULT_MAP_SIZE, DELIVERY_ITEMS, DELIVERY_ORDER, GRADE_LINE, MAP_SIZES
 import { COMBAT_DURATION, RESOURCE_DURATION, TRANSFORMATION_DURATION } from "../game/animation";
 import { LEGACY_SAVE_KEYS, SAVE_KEY, savedGameSchema } from "../game/save";
 import { TECHNOLOGIES } from "../game/technologies";
-import { attackRange, bridgeAxis, cableCut, cablesAt, canAttack, canThrowAt, orderBlocker, roversNear, sabotagedCityAt, throwTargets, isDeliveryUnlocked, canHarvest, canInfect, canMoveTo, canPromote, canReboot, canSecurityCheck, cityCapacity, cityIncome, cityOccupancy, effectiveAttack, hasUnitAction, healingAmount, hireCost, incomeCut, isExplored, isUnitUnlocked, isUnitVisibleTo, nearestVirusDistance, nextGrade, securityLevel, virusWarning, xpToPromote, progressToNextRank, resourceCity as findResourceCity, resourceCost, resourceProgress } from "../game/rules";
+import { canStrikeAt, strikeArea, strikePreview, strikeTargets, attackRange, bridgeAxis, cableCut, cablesAt, canAttack, canThrowAt, orderBlocker, roversNear, sabotagedCityAt, throwTargets, isDeliveryUnlocked, canHarvest, canInfect, canMoveTo, canPromote, canReboot, canSecurityCheck, cityCapacity, cityIncome, cityOccupancy, effectiveAttack, hasUnitAction, healingAmount, hireCost, incomeCut, isExplored, isUnitUnlocked, isUnitVisibleTo, nearestVirusDistance, nextGrade, securityLevel, virusWarning, xpToPromote, progressToNextRank, resourceCity as findResourceCity, resourceCost, resourceProgress } from "../game/rules";
 import { unitPortraitPath } from "../game/unitArt";
 import { makeStore, resetState, setError, syncState, type AppDispatch, type RootState } from "../state/store";
 import MapView from "./MapView";
@@ -113,6 +113,17 @@ const TEXT: Record<Language, Record<string, string>> = {
     deliveryTitle: "Courier delivery",
     deliveryText: "Couriers aren't hired — they're ordered. Pick a unit and tap Order delivery: the courier arrives next turn. A robot rover within 2 tiles of the recipient takes the order and the tokens burn — red tiles show known rover zones. Tip not included.",
     deliveryRobotText: "Lorgoshki order couriers: iced coffee to throw, USB sticks and capacity cuts for your companies. Your rover ruins any delivery within 2 tiles of it. A unit on a sabotaged company tile can press Reboot.",
+    stunnedShort: "STUNNED", stunnedLine: "Stunned: skips this turn. \"Your call is very important to us.\"",
+    recoveringLine: "Back on the line: can't be stunned again this turn.",
+    chatbotHint: "Tap a highlighted enemy within 2 tiles: it skips its next turn. No damage, no counterattack.",
+    chatbotNoTarget: "Nobody to call within 2 tiles (a stunned or just recovered unit doesn't pick up).", chatbotSpent: "The line is busy: the chatbot already called this turn.",
+    strike: "RELEASE FRAMEWORK", strikeHint: "3×3 zone up to 3 tiles away · centre up to −{c}, edge less · −1 XP each",
+    strikeAim: "Tap any tile within 3, fog included.", strikeSpent: "Already released this turn",
+    strikeConfirm: "Tap the same tile again to strike.", strikeFog: "Nobody visible in the zone — someone may be hiding in the fog.",
+    strikeTargets: "In the zone: {list}.",
+    socialTitle: "Social networks",
+    socialText: "Robots have a support chatbot and a framework of the week. The chatbot stuns a unit within 2 tiles: it skips its next turn (then can't be stunned for a turn). The framework hits a 3×3 area up to 3 tiles away and knocks 1 XP off everyone hit. Both are fragile: 6 HP.",
+    socialRobotText: "Your chatbot stuns an enemy within 2 tiles — no damage, it just skips a turn. Your framework strikes any tile within 3, fog included: full damage in the centre, less around it, and −1 XP to every enemy hit. Keep both out of melee: 6 HP.",
   },
   ru: {
     strategy: "ЯРКАЯ СТРАТЕГИЯ 4X",
@@ -187,6 +198,17 @@ const TEXT: Record<Language, Record<string, string>> = {
     deliveryTitle: "Доставка курьером",
     deliveryText: "Курьеров не нанимают — их заказывают. Выбери юнита и нажми «Заказать доставку»: курьер приедет на следующем ходу. Если в радиусе 2 от получателя есть ровер Роботов, он заберёт заказ, а токены сгорят — красные клетки показывают известные зоны роверов. Чаевые не включены.",
     deliveryRobotText: "Лоргошки заказывают курьеров: айс-кофе для броска, флешки и «оптимизацию» для ваших компаний. Ваш ровер срывает любую доставку в радиусе 2. Юнит на клетке пострадавшей компании может нажать «Перезагрузить».",
+    stunnedShort: "ОГЛУШЁН", stunnedLine: "Оглушён: пропускает этот ход. «Ваш звонок очень важен для нас».",
+    recoveringLine: "Снова на связи: в этот ход его не оглушить.",
+    chatbotHint: "Нажми на подсвеченного врага в радиусе 2: он пропустит следующий ход. Без урона и без ответного удара.",
+    chatbotNoTarget: "В радиусе 2 некому дозвониться (оглушённый или только пришедший в себя не берёт трубку).", chatbotSpent: "Линия занята: чат-бот уже звонил в этот ход.",
+    strike: "ВЫПУСТИТЬ ФРЕЙМВОРК", strikeHint: "Зона 3×3 до 3 клеток · центр до −{c}, край меньше · −1 опыт каждому",
+    strikeAim: "Нажми на любую клетку в радиусе 3, туман тоже можно.", strikeSpent: "Уже выпущен в этот ход",
+    strikeConfirm: "Нажми на ту же клетку ещё раз, чтобы ударить.", strikeFog: "В зоне никого не видно — в тумане может кто-то прятаться.",
+    strikeTargets: "В зоне: {list}.",
+    socialTitle: "Соцсети",
+    socialText: "У Роботов есть чат-бот поддержки и фреймворк недели. Чат-бот оглушает юнита в радиусе 2: тот пропускает следующий ход (а потом ход его нельзя оглушить). Фреймворк бьёт по зоне 3×3 на дистанции до 3 и снимает 1 опыт с каждого задетого. Оба хрупкие: 6 HP.",
+    socialRobotText: "Ваш чат-бот оглушает врага в радиусе 2 — без урона, тот просто пропускает ход. Фреймворк бьёт в любую клетку в радиусе 3, даже в туман: в центре полный урон, вокруг меньше, и −1 опыт каждому задетому врагу. Держите обоих подальше от ближнего боя: 6 HP.",
   },
 };
 
@@ -239,6 +261,8 @@ function GameApp() {
   const [courierEvents, setCourierEvents] = useState<CourierEvent[]>([]);
   const [orderOpen, setOrderOpen] = useState(false);
   const [throwMode, setThrowMode] = useState(false);
+  const [strikeMode, setStrikeMode] = useState(false);
+  const [pendingStrike, setPendingStrike] = useState<{ x: number; y: number } | null>(null);
   const [focusTarget, setFocusTarget] = useState<{ id: number; x: number; y: number } | null>(null);
   const [replaying, setReplaying] = useState(false);
   const replayingRef = useRef(false);
@@ -266,7 +290,7 @@ function GameApp() {
     setNotices((previous) => previous.filter((notice) => notice.id !== id));
   }, []);
   const [welcome, setWelcome] = useState(false);
-  const [intro, setIntro] = useState<"grades" | "cables" | "delivery" | null>(null);
+  const [intro, setIntro] = useState<"grades" | "cables" | "delivery" | "social" | null>(null);
   const startingRef = useRef(false);
   const languageRef = useRef(language);
   languageRef.current = language;
@@ -574,11 +598,16 @@ function GameApp() {
   const firstDelivery = Boolean(game && (game.playerFaction === "lorgoshki" ? orderOpen
     : game.units.some((unit) => unit.faction === game.playerFaction && unit.kind === "rover")
       || game.bases.some((base) => base.owner === game.playerFaction && (base.usb || base.capacityCut))));
-  const pendingIntro = firstExperience ? "grades" : firstCable ? "cables" : firstDelivery ? "delivery" : null;
+  // Social networks: Lorgoshki when they first see a chatbot/framework or get stunned; Robots with their first such unit.
+  const firstSocial = Boolean(game && (game.playerFaction === "lorgoshki"
+    ? game.units.some((unit) => (unit.faction !== game.playerFaction && (unit.kind === "chatbot" || unit.kind === "framework") && isUnitVisibleTo(game, game.playerFaction, unit))
+      || (unit.faction === game.playerFaction && unit.stun))
+    : game.units.some((unit) => unit.faction === game.playerFaction && (unit.kind === "chatbot" || unit.kind === "framework"))));
+  const pendingIntro = firstExperience ? "grades" : firstCable ? "cables" : firstDelivery ? "delivery" : firstSocial ? "social" : null;
   useEffect(() => {
     if (!pendingIntro || welcome || intro) return;
-    for (const key of ["grades", "cables", "delivery"] as const) {
-      if ((key === "grades" && !firstExperience) || (key === "cables" && !firstCable) || (key === "delivery" && !firstDelivery)) continue;
+    for (const key of ["grades", "cables", "delivery", "social"] as const) {
+      if ((key === "grades" && !firstExperience) || (key === "cables" && !firstCable) || (key === "delivery" && !firstDelivery) || (key === "social" && !firstSocial)) continue;
       try {
         const seen: unknown = JSON.parse(window.localStorage.getItem(INTROS_KEY) ?? "[]");
         const list = Array.isArray(seen) ? seen.filter((entry): entry is string => typeof entry === "string") : [];
@@ -590,12 +619,15 @@ function GameApp() {
       setIntro(key);
       return;
     }
-  }, [pendingIntro, firstExperience, firstCable, firstDelivery, welcome, intro]);
+  }, [pendingIntro, firstExperience, firstCable, firstDelivery, firstSocial, welcome, intro]);
   // A new selection closes the order card and leaves throw targeting.
-  useEffect(() => { setOrderOpen(false); setThrowMode(false); }, [selectedId]);
+  useEffect(() => { setOrderOpen(false); setThrowMode(false); setStrikeMode(false); setPendingStrike(null); }, [selectedId]);
   const courierUnit = game && selectedUnit && game.playerFaction === "lorgoshki" && selectedUnit.faction === game.playerFaction && selectedUnit.kind !== "virus" ? selectedUnit : undefined;
   const courierTargets = useMemo(() => (game && courierUnit && throwMode ? throwTargets(game, courierUnit) : []), [game, courierUnit, throwMode]);
-  const mapOverlay = useMemo(() => ({ roverZones: orderOpen, throwTargets: courierTargets }), [orderOpen, courierTargets]);
+  const strikeUnit = game && selectedUnit && selectedUnit.faction === game.playerFaction && selectedUnit.kind === "framework" ? selectedUnit : undefined;
+  const strikeRange = useMemo(() => (game && strikeUnit && strikeMode ? strikeTargets(game, strikeUnit) : []), [game, strikeUnit, strikeMode]);
+  const strikeZone = useMemo(() => (game && strikeMode && pendingStrike ? { center: pendingStrike, cells: strikeArea(game, pendingStrike) } : undefined), [game, strikeMode, pendingStrike]);
+  const mapOverlay = useMemo(() => ({ roverZones: orderOpen, throwTargets: courierTargets, strikeRange, strikeZone }), [orderOpen, courierTargets, strikeRange, strikeZone]);
   const orderLock = (item: DeliveryItem): string | null => {
     if (!game || !courierUnit) return null;
     if (!isDeliveryUnlocked(game, item)) return `${text.requires}: ${TECHNOLOGIES[language].lorgoshki[1].name} ${DELIVERY_ITEMS[item].unlockTech?.level}`;
@@ -650,6 +682,19 @@ function GameApp() {
     const attacker = units.find((unit) => unit.id === selectedId);
     setSelectedCoffeeId(null);
     setSelectedResource(null);
+    if (strikeMode && attacker?.kind === "framework") {
+      if (canStrikeAt(game, attacker, { x, y })) {
+        // First tap previews the zone, a second tap on the same tile strikes.
+        if (pendingStrike?.x === x && pendingStrike.y === y) {
+          setStrikeMode(false);
+          setPendingStrike(null);
+          send({ type: "ATTACK", unitId: attacker.id, x, y });
+        } else setPendingStrike({ x, y });
+        return;
+      }
+      setStrikeMode(false);
+      setPendingStrike(null);
+    }
     if (throwMode && attacker && canThrowAt(game, attacker, { x, y })) {
       setThrowMode(false);
       send({ type: "THROW", unitId: attacker.id, x, y });
@@ -921,7 +966,31 @@ function GameApp() {
               </button>}
             </div>
           </div>}
+          {selectedUnit && selectedUnit.faction === game.playerFaction && ((selectedUnit.stun && !courierUnit) || selectedUnit.kind === "chatbot" || strikeUnit) && <div className="context-actions social-status" role="status">
+            {selectedUnit.stun === "stunned" && <div className="context-title stun-line">{text.stunnedLine}</div>}
+            {selectedUnit.stun === "recovering" && <div className="context-title">{text.recoveringLine}</div>}
+            {selectedUnit.kind === "chatbot" && selectedUnit.stun !== "stunned" && <p>{selectedUnit.attacked ? text.chatbotSpent
+              : units.some((target) => canAttack(game, selectedUnit, target)) ? text.chatbotHint : text.chatbotNoTarget}</p>}
+            {strikeUnit && strikeUnit.stun !== "stunned" && <>
+              {strikeMode && <div className="context-title">{(() => {
+                if (!pendingStrike) return text.strikeAim;
+                const hits = strikePreview(game, strikeUnit, pendingStrike);
+                const xpWord = language === "ru" ? "опыт" : "XP";
+                const list = hits.map((hit) => `${hit.unit.name[language]} −${hit.damage} HP${hit.xpLoss ? `, −1 ${xpWord}` : ""}`).join("; ");
+                return `${hits.length ? text.strikeTargets.replace("{list}", list) : text.strikeFog} ${text.strikeConfirm}`;
+              })()}</div>}
+              <div className="context-options">
+                <button type="button" className={`context-option sabotage-action${strikeMode ? " ready" : ""}`} disabled={strikeUnit.attacked} aria-pressed={strikeMode}
+                  onClick={() => { setStrikeMode((value) => !value); setPendingStrike(null); }}>
+                  <img src="game-art/world/icon-framework-strike.png" alt="" /><strong>{text.strike}</strong>
+                  <small>{strikeUnit.attacked ? text.strikeSpent : text.strikeHint.replace("{c}", String(Math.round(effectiveAttack(game, strikeUnit))))}</small>
+                </button>
+              </div>
+            </>}
+          </div>}
           {courierUnit && <div className="context-actions courier-status" role="status">
+            {courierUnit.stun === "stunned" && <div className="context-title stun-line">{text.stunnedLine}</div>}
+            {courierUnit.stun === "recovering" && <div className="context-title">{text.recoveringLine}</div>}
             {game.deliveries.filter((entry) => entry.unitId === courierUnit.id).map((entry) => <div className="context-title" key={entry.id}>{text.inTransit.replace("{item}", courierText.itemNames[entry.item])}</div>)}
             {courierUnit.item && <div className="context-title">{text.holding.replace("{item}", courierText.itemNames[courierUnit.item])}{throwMode ? ` · ${text.throwHint}` : ""}</div>}
             {roversNear(game, courierUnit.faction, courierUnit, game.playerFaction).length > 0 && (orderOpen || game.deliveries.some((entry) => entry.unitId === courierUnit.id)) && <p className="rover-warning">{text.roverWarning}</p>}
@@ -947,7 +1016,7 @@ function GameApp() {
             </div>}
           </div>}
           {!selectedUnit && !resourceCity && !selectedResource && inspectedTile && (inspectedTile.explored || revealMap) && (inspectedBase || (inspectedTile.poi && !inspectedTile.poiClaimed) || inspectedEnemy) && <div className="context-actions" aria-label={inspectedBase ? (inspectedBase.owner ? text.enemyCompany : text.startupTitle) : inspectedEnemy ? text.opponent : inspectedTile.poi === "treasury" ? text.treasureTitle : text.coffeeTitle}>
-            {inspectedEnemy && <div className="context-title">{inspectedEnemy.name[language]} · {unitName(inspectedEnemy.kind)} · {inspectedEnemy.hp}/{UNIT_DEFINITIONS[inspectedEnemy.kind].maxHp} HP</div>}
+            {inspectedEnemy && <div className="context-title">{inspectedEnemy.name[language]} · {unitName(inspectedEnemy.kind)} · {inspectedEnemy.hp}/{UNIT_DEFINITIONS[inspectedEnemy.kind].maxHp} HP{inspectedEnemy.stun === "stunned" ? ` · ${text.stunnedShort}` : ""}</div>}
             {inspectedBase && <><div className="context-title">{inspectedBase.name[language]} · {inspectedBase.owner ? text.enemyCompany : text.startupTitle}</div>
               <div className="context-title">{inspectedBase.owner ? text.enemyCompanyDetail : text.startupDetail}</div>
               {(inspectedBase.usb || inspectedBase.capacityCut) && <div className="context-title income-cut">{[inspectedBase.usb && text.usbEffect.replace("{n}", String(inspectedBase.usb.turnsLeft)), inspectedBase.capacityCut && text.capacityEffect.replace("{n}", String(inspectedBase.capacityCut.turnsLeft))].filter(Boolean).join(" · ")}</div>}
@@ -957,7 +1026,7 @@ function GameApp() {
           <div className="action-bar">
             <div className="selection-summary">
               {resourceCity ? <span className="action-hint">{text.cityResources}</span>
-                : selectedUnit ? <><img className="selection-portrait" src={unitPortraitPath(selectedUnit)} alt="" /><span><strong>{selectedUnit.name[language]} · {unitName(selectedUnit.kind)}</strong><small>{hasUnitAction(game, selectedUnit) ? text.ready : text.spent} · {selectedUnit.hp}/{UNIT_DEFINITIONS[selectedUnit.kind].maxHp} HP · {text.attackStat} {Number(effectiveAttack(game, selectedUnit).toFixed(1))} · {xpLabel(selectedUnit)}</small></span></>
+                : selectedUnit ? <><img className="selection-portrait" src={unitPortraitPath(selectedUnit)} alt="" /><span><strong>{selectedUnit.name[language]} · {unitName(selectedUnit.kind)}</strong><small>{selectedUnit.stun === "stunned" ? text.stunnedShort : hasUnitAction(game, selectedUnit) ? text.ready : text.spent} · {selectedUnit.hp}/{UNIT_DEFINITIONS[selectedUnit.kind].maxHp} HP · {text.attackStat} {Number(effectiveAttack(game, selectedUnit).toFixed(1))} · {xpLabel(selectedUnit)}</small></span></>
                 : <span className="action-hint">{selectedPosition ? text.empty : text.tip}</span>}
             </div>
             {selectedUnit && <button type="button" className="action-button heal-action" disabled={selectedUnit.moved || selectedUnit.attacked || healingAmount(game, selectedUnit) <= 0}
@@ -990,7 +1059,7 @@ function GameApp() {
         </section>
       </div>}
       {welcome && game.status === "running" && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="welcome-title"><h2 id="welcome-title">{text.welcomeTitle}</h2><p>{text.welcomeText}</p><button className="launch-button" type="button" onClick={() => setWelcome(false)}>{text.close} <span>↗</span></button></section></div>}
-      {intro && !welcome && game.status === "running" && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="intro-title"><h2 id="intro-title">{intro === "cables" ? text.cablesTitle : intro === "delivery" ? text.deliveryTitle : text.introTitle}</h2><p>{intro === "cables" ? (game.playerFaction === "robots" ? text.cablesRobotText : text.cablesText) : intro === "delivery" ? (game.playerFaction === "robots" ? text.deliveryRobotText : text.deliveryText) : game.playerFaction === "robots" ? text.introRobotText : text.introText}</p><button className="launch-button" type="button" onClick={() => setIntro(null)}>{text.gotIt} <span>↗</span></button></section></div>}
+      {intro && !welcome && game.status === "running" && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="intro-title"><h2 id="intro-title">{intro === "cables" ? text.cablesTitle : intro === "delivery" ? text.deliveryTitle : intro === "social" ? text.socialTitle : text.introTitle}</h2><p>{intro === "cables" ? (game.playerFaction === "robots" ? text.cablesRobotText : text.cablesText) : intro === "delivery" ? (game.playerFaction === "robots" ? text.deliveryRobotText : text.deliveryText) : intro === "social" ? (game.playerFaction === "robots" ? text.socialRobotText : text.socialText) : game.playerFaction === "robots" ? text.introRobotText : text.introText}</p><button className="launch-button" type="button" onClick={() => setIntro(null)}>{text.gotIt} <span>↗</span></button></section></div>}
       {game.status !== "running" && !resultPending && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title"><div className="coffee-cup">{game.status === "won" ? "🏆" : "🤖"}</div><div className="eyebrow">{game.status === "won" ? text.statusWin : text.statusLost}</div><h2 id="result-title">{game.status === "won" ? text.won : text.lost}</h2><button className="launch-button" type="button" onClick={clearGame}>{text.next} <span>↗</span></button></section></div>}
       {error && <div className="error-toast" role="alert">{error}<button type="button" onClick={() => dispatch(setError(null))}>✕</button></div>}
       {replaying && <div className="ai-playback-block" role="status" aria-label={text.opponentTurn} />}

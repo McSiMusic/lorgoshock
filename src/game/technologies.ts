@@ -7,13 +7,15 @@ export type TechnologyBranch = { name: string; levels: [TechnologyLevel, Technol
 /** Implemented levels per branch. The tree shows the rest as "coming later". */
 export const IMPLEMENTED_TECHNOLOGY_LEVELS: Record<Faction, [number, number, number]> = {
   lorgoshki: [3, 3, 3],
-  robots: [3, 3, 0],
+  robots: [3, 3, 2],
 };
 
 /** Robots' cable sabotage branch (virus, income cut). */
 export const STARLINKEDIN_BRANCH = 1;
 /** Lorgoshki's courier delivery branch (USB stick, capacity cut, medkit). */
 export const DELIVERY_BRANCH = 1;
+/** Robots' social networks branch (chatbot, framework). */
+export const SOCIAL_BRANCH = 2;
 /** Lorgoshki's security team branch (virus detection). */
 export const SECURITY_BRANCH = 2;
 
@@ -54,8 +56,8 @@ export const TECHNOLOGIES: Record<Language, Record<Faction, [TechnologyBranch, T
         { name: "Отключение инфраструктуры", detail: "В начале хода роботов юниты противника на клетках заражённых кабелей получают 2 урона. Короткое замыкание — тоже обратная связь." },
       ] },
       { name: "Соцсети", levels: [
-        { name: "Чат-бот поддержки", detail: "Скоро: «Ваш звонок очень важен для нас». Открывает чат-бота, который оглушает врагов." },
-        { name: "Фреймворк недели", detail: "Скоро: новый JS-фреймворк обесценивает знания всех в радиусе удара. Открывает Фреймворк." },
+        { name: "Чат-бот поддержки", detail: "Открывает найм Чат-бота: вместо удара оглушает врага в радиусе 2, и тот пропускает ход. «Ваш звонок очень важен для нас. Оставайтесь на линии»." },
+        { name: "Фреймворк недели", detail: "Открывает найм Фреймворка: бьёт по зоне 3×3 на дистанции до 3 (в центре сильнее), каждый задетый враг теряет 1 опыт. Вчерашний синьор сегодня снова джун." },
         { name: "Алгоритмический апокалипсис", detail: "Эффект ещё обсуждается на созвоне. Алгоритм пока занят рекомендациями вебинаров." },
       ] },
     ],
@@ -90,8 +92,8 @@ export const TECHNOLOGIES: Record<Language, Record<Faction, [TechnologyBranch, T
         { name: "Infrastructure blackout", detail: "At the start of the robots' turn, rival units on infected cable tiles take 2 damage. A short circuit is feedback too." },
       ] },
       { name: "Social networks", levels: [
-        { name: "Support chatbot", detail: "Coming soon: \"Your call is very important to us.\" Unlocks a chatbot that stuns enemies." },
-        { name: "Framework of the week", detail: "Coming soon: a new JS framework devalues everyone's skills in the blast area. Unlocks the Framework." },
+        { name: "Support chatbot", detail: "Unlocks the Support chatbot: instead of hitting, it stuns an enemy within 2 tiles, who skips a turn. \"Your call is very important to us. Please stay on the line.\"" },
+        { name: "Framework of the week", detail: "Unlocks the Framework: strikes a 3×3 area up to 3 tiles away (harder in the center), every enemy hit loses 1 XP. Yesterday's senior is a junior again." },
         { name: "Algorithmic apocalypse", detail: "The effect is still being discussed on a call. The algorithm is busy recommending webinars." },
       ] },
     ],

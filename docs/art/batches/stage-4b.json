@@ -1,0 +1,32 @@
+{
+  "name": "stage-4b",
+  "description": "Social networks: robot support chatbot and framework units, stunned badge, framework strike icon.",
+  "style": "Isometric game sprite, 2:1 isometric view, camera about 30 degrees from above, 3/4 angle, light from top-left, soft shadow to bottom-right. Grounded stylized illustration, muted palette, worn textures, slight grime. No chibi, no big eyes, no glossy cartoon faces. Readable bold silhouette at small size. Single subject, centered, nothing cropped. Solid flat pure magenta background (#FF00FF) filling the whole image, no gradient, no floor, no scenery, no text, no frame. Do not use magenta or pink-purple tones anywhere on the subject.",
+  "lorgo": "humanoid with pink skin (warm salmon pink, not magenta) and soft head crests/tendrils instead of hair, slightly enlarged head (about 1/4 of body height) with a shorter torso and legs, normal-sized eyes, not chibi",
+  "items": [
+    {
+      "id": "robot-chatbot",
+      "file": "units/mobile-robot-chatbot.png",
+      "kind": "unit",
+      "prompt": "A slim industrial call-center robot on two thin legs, scuffed grey-blue metal casing, a boxy head that is a flat dark screen showing a glowing cyan speech bubble with three dots, an old office telephone headset with a microphone boom clamped to its head, a coiled phone cord hanging from its chest, one hand raised as if saying 'please hold'. Fragile and lightweight. No face, no eyes, no text."
+    },
+    {
+      "id": "robot-framework",
+      "file": "units/mobile-robot-framework.png",
+      "kind": "unit",
+      "prompt": "A squat industrial artillery robot on a three-legged tripod base, worn yellow and graphite plates, a short stubby launcher tube on its back angled up, loaded with glowing acid-green cube-shaped software modules stacked in a rack on its side, cables and a small antenna, warning stripes. Reads as a fragile long-range launcher. No face, no eyes, no text."
+    },
+    {
+      "id": "icon-stunned",
+      "file": "world/icon-stunned.png",
+      "kind": "icon",
+      "prompt": "Game UI badge icon: a sturdy round badge in deep blue with a thick dark outline, showing a bold white old-style telephone handset with a looping spiral and two small yellow dizzy stars around it, meaning 'on hold'. Flat-shaded with slight bevel, very high contrast, readable at 32 pixels, no text."
+    },
+    {
+      "id": "icon-framework-strike",
+      "file": "world/icon-framework-strike.png",
+      "kind": "icon",
+      "prompt": "Game UI badge icon: a sturdy round badge in dark navy with a thick dark outline, showing a bold glowing acid-green cube-shaped software module falling with short impact lines and a small shockwave ring under it. Flat-shaded with slight bevel, very high contrast, readable at 32 pixels, no text."
+    }
+  ]
+}

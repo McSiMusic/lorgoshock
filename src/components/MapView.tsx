@@ -11,8 +11,13 @@ import { canAttack, canInfect, isStealthed, canMoveTo, canPromote, canReboot, ci
 import { territoryEdges } from "../game/territory";
 import { UNIT_ART_FILES, unitArtKey } from "../game/unitArt";
 
-/** Extra highlights driven by the panels: rover zones while ordering, targets while throwing. */
-export type MapOverlay = { roverZones?: boolean; throwTargets?: Array<{ x: number; y: number }> };
+/** Extra highlights driven by the panels: rover zones while ordering, targets while throwing, the framework's reach and strike zone. */
+export type MapOverlay = {
+  roverZones?: boolean;
+  throwTargets?: Array<{ x: number; y: number }>;
+  strikeRange?: Array<{ x: number; y: number }>;
+  strikeZone?: { center: { x: number; y: number }; cells: Array<{ x: number; y: number }> };
+};
 
 const COURIER_DURATION = 1500;
 type ActiveCourier = { event: CourierEvent; started: number };
@@ -168,6 +173,9 @@ const ART_FILES = {
     itemCapacityCut: "world/icon-capacity-cut.png",
     itemMedkit: "world/icon-medkit.png",
     iconCourier: "world/icon-courier.png",
+    // Stage 4b: social networks.
+    iconStunned: "world/icon-stunned.png",
+    frameworkStrike: "world/icon-framework-strike.png",
   },
 } as const;
 
@@ -652,7 +660,15 @@ function drawCombat(
     const travel = Math.min(1, progress / 0.6);
     const x = from.x + (to.x - from.x) * travel;
     const y = from.y + (to.y - from.y) * travel - grid.tileHeight * 0.85 - Math.sin(travel * Math.PI) * grid.tileHeight;
-    if (attacker.faction === "lorgoshki") {
+    if (event.item === "stun" || event.item === "framework") {
+      // A support call or a fresh framework release flies to the target.
+      const shot = new Sprite(event.item === "stun" ? art.iconStunned : art.frameworkStrike);
+      shot.anchor.set(0.5);
+      shot.position.set(x, y);
+      shot.rotation = event.item === "framework" ? travel * Math.PI * 2 : 0;
+      fitSprite(shot, iconSize * 2, iconSize * 2);
+      root.addChild(shot);
+    } else if (attacker.faction === "lorgoshki") {
       const latte = new Sprite(art.icedLatte);
       latte.anchor.set(0.5);
       latte.position.set(x, y);
@@ -699,6 +715,16 @@ function drawCombat(
         fitSprite(spark, iconSize * 1.5, iconSize * 1.5);
         root.addChild(spark);
       }
+    } else if (event.item === "stun") {
+      // The call got through: the stun badge pops over the target.
+      const pop = Math.min(1, (progress - impact) / 0.15);
+      const badge = addWorldSprite(root, art.iconStunned, to.x, to.y - grid.tileHeight * 2.3, iconSize * 2.4 * pop, iconSize * 2.4 * pop);
+      badge.alpha = fade;
+    } else if (event.item === "framework") {
+      // Release flash around the target.
+      const ring = (progress - impact) / (1 - impact);
+      effects.circle(to.x, to.y - grid.tileHeight * 0.6, grid.tileWidth * (0.3 + ring * 0.7))
+        .stroke({ color: 0xd23cff, width: Math.max(2, iconSize * 0.3), alpha: 1 - ring });
     } else {
       const x = to.x + iconSize;
       const y = to.y - grid.tileHeight * 2.4 - (progress - impact) * iconSize;
@@ -767,7 +793,7 @@ function drawLatest(
   const playerUnit = game.units.find((unit) => unit.id === selectedUnitId && unit.faction === game.playerFaction);
   if (selected) {
     // While aiming a throw, only the throw targets are lit.
-    const canMove = !city && playerUnit && !playerUnit.moved && !playerUnit.attacked && !overlay.throwTargets?.length;
+    const canMove = !city && playerUnit && !playerUnit.moved && !playerUnit.attacked && !overlay.throwTargets?.length && !overlay.strikeRange?.length;
     if (canMove) {
       for (const tile of game.tiles) {
         if (!canMoveTo(game, playerUnit, tile)) continue;
@@ -806,6 +832,25 @@ function drawLatest(
     marker.poly(diamond(x, y, grid.tileWidth * 0.96, grid.tileHeight * 0.96)).stroke({ color: 0xffd28a, width: 3 / zoom, alpha: 1 });
     root.addChild(marker);
   }
+  // Framework: pale reach (any tile 1–3 away, fog included), then the chosen 3×3 zone — the centre hits hardest.
+  if (overlay.strikeRange?.length) {
+    const reach = new Graphics();
+    for (const cell of overlay.strikeRange) {
+      const { x, y } = tileCenter(grid, cell.x, cell.y);
+      polygon(reach, diamond(x, y, grid.tileWidth * 0.86, grid.tileHeight * 0.86), 0xb06cff, 0.16);
+    }
+    root.addChild(reach);
+  }
+  if (overlay.strikeZone) {
+    const zone = new Graphics();
+    for (const cell of overlay.strikeZone.cells) {
+      const center = cell.x === overlay.strikeZone.center.x && cell.y === overlay.strikeZone.center.y;
+      const { x, y } = tileCenter(grid, cell.x, cell.y);
+      polygon(zone, diamond(x, y, grid.tileWidth * 0.94, grid.tileHeight * 0.94), center ? 0xd23cff : 0xa35cff, center ? 0.6 : 0.34);
+      zone.poly(diamond(x, y, grid.tileWidth * 0.94, grid.tileHeight * 0.94)).stroke({ color: 0xf0c8ff, width: (center ? 3 : 1.5) / zoom, alpha: 0.95 });
+    }
+    root.addChild(zone);
+  }
 
   for (const base of game.bases) {
     const transformation = transformations.get(base.id);
@@ -827,7 +872,12 @@ function drawLatest(
     if (combat && (unit.id === combat.event.attacker.id || unit.id === combat.event.defender.id)) continue;
     const attackable = Boolean(playerUnit && canAttack(game, playerUnit, unit));
     drawUnit(root, grid, unit, game, art, attackable, animatedPositions.get(unit.id), revealMap);
-    if (attackable && playerUnit && damage(playerUnit, unit, game) >= unit.hp) {
+    if (attackable && playerUnit?.kind === "chatbot") {
+      // Chatbot target: it would be stunned, not hurt.
+      const { x, y, size, tileHeight } = unitPlacement(grid, game, unit);
+      const hint = addWorldSprite(root, art.iconStunned, x + size * 0.38, y - tileHeight * 0.9, Math.max(10, size * 0.4), Math.max(10, size * 0.4));
+      hint.alpha = 0.55 + Math.sin(performance.now() / 300) * 0.2;
+    } else if (attackable && playerUnit && damage(playerUnit, unit, game) >= unit.hp) {
       const { x, y, size, tileHeight } = unitPlacement(grid, game, unit);
       for (let i = 0; i < 4; i++) {
         const cycle = (performance.now() / 750 + i * 0.27) % 1;
@@ -887,6 +937,16 @@ function drawLatest(
     const texture = unit.item ? art[ITEM_ICONS[unit.item]] : art.iconCourier;
     const icon = addWorldSprite(root, texture, x - size * 0.38, y - tileHeight * 0.9, iconSize, iconSize);
     if (pending && !unit.item) icon.alpha = 0.75;
+  }
+  // Chatbot stun: a badge over every stunned unit the player can see.
+  for (const unit of game.units) {
+    if (unit.stun !== "stunned" || (!revealMap && !isUnitVisibleTo(game, game.playerFaction, unit))) continue;
+    if (combat && unit.id === combat.event.defender.id) continue;
+    const { x, y, size, tileHeight } = unitPlacement(grid, game, unit, animatedPositions.get(unit.id));
+    const iconSize = Math.max(10, size * 0.45);
+    const iconY = y - tileHeight * 0.95;
+    const icon = addWorldSprite(root, art.iconStunned, x + size * 0.38, iconY, iconSize, iconSize);
+    floatingIcons.push({ sprite: icon, y: iconY, phase: (unit.x * 5 + unit.y * 3) * 0.4, amplitude: 2 / zoom });
   }
   // Thrown effects on companies: a USB stick and/or a capacity cut over the building.
   for (const base of game.bases) {

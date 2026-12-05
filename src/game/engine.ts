@@ -10,6 +10,9 @@ import {
   cableCut,
   cablesAt,
   canAttack,
+  canCounterattack,
+  canStrikeAt,
+  strikeHits,
   canEnter,
   canHarvest,
   canInfect,
@@ -69,6 +72,8 @@ export type EngineOptions = {
   observer?: {
     combat?(attacker: Unit, defender: Unit, dealt: number, counterattack: boolean, lethal: boolean): void;
     delivery?(item: DeliveryItem, delivered: boolean): void;
+    stun?(attacker: Unit, target: Unit): void;
+    strike?(attacker: Unit, hits: number, xpLost: number, kills: number): void;
   };
 };
 
@@ -227,8 +232,7 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
       return true;
     }
 
-    const retaliationRange = attackRange(game, defender);
-    if (retaliationRange >= distance && UNIT_DEFINITIONS[defender.kind].attack > 0) {
+    if (canCounterattack(game, defender, distance)) {
       const retaliation = damage(defender, attacker, game);
       options.observer?.combat?.(defender, attacker, retaliation, true, retaliation >= attacker.hp);
       recordAttack(defender, attacker, true, retaliation >= attacker.hp);
@@ -256,13 +260,71 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
     refreshVisibility();
   }
 
-  function recordAttack(attacker: Unit, defender: Unit, counterattack: boolean, lethal: boolean): void {
+  function recordAttack(attacker: Unit, defender: Unit, counterattack: boolean, lethal: boolean, item?: "stun" | "framework"): void {
     const visible = (unit: Unit) => unit.faction === game.playerFaction
       || Boolean(game.tiles[unit.y * game.size + unit.x]?.explored);
     if (visible(attacker) && visible(defender)) {
-      const advance = lethal && !counterattack && gridDistance(attacker, defender) === 1;
-      combatEvents.push({ id: ++ids.combat, attacker: { ...attacker }, defender: { ...defender }, counterattack, lethal, advance });
+      const advance = lethal && !counterattack && !item && gridDistance(attacker, defender) === 1;
+      combatEvents.push({ id: ++ids.combat, attacker: { ...attacker }, defender: { ...defender }, counterattack, lethal, advance, ...(item ? { item } : {}) });
     }
+  }
+
+  /** Chatbot: instead of damage the target skips its next turn ("Your call is very important to us"). */
+  function stunUnit(chatbot: Unit, target: Unit): boolean {
+    if (chatbot.kind !== "chatbot" || !canAttack(game, chatbot, target)) return false;
+    target.stun = "stunned";
+    target.moved = true;
+    target.attacked = true;
+    chatbot.attacked = true;
+    chatbot.moved = true;
+    options.observer?.stun?.(chatbot, target);
+    recordAttack(chatbot, target, false, false, "stun");
+    const visible = chatbot.faction === game.playerFaction || target.faction === game.playerFaction || Boolean(game.tiles[chatbot.y * game.size + chatbot.x]?.explored);
+    if (visible) {
+      const joke = STUN_JOKES[hash(`${game.seed}:${chatbot.id}:${target.id}:${game.turn}`) % STUN_JOKES.length];
+      const text = [`${chatbot.name.ru} дозвонился. На линии — ${target.name.ru}: оглушение, следующий ход пропущен. ${joke.ru}`,
+        `${chatbot.name.en} gets through to ${target.name.en}: stunned, the next turn is skipped. ${joke.en}`] as const;
+      if (target.faction === game.playerFaction) notify(...text);
+      else logEvent(game, ...text);
+    }
+    return true;
+  }
+
+  /** Framework: a 3×3 strike around any tile 1–3 away. Full damage in the centre, half on the ring, −1 XP to every enemy hit. */
+  function frameworkStrike(framework: Unit, at: { x: number; y: number }): boolean {
+    if (!canStrikeAt(game, framework, at)) return false;
+    framework.attacked = true;
+    framework.moved = true;
+    const hits = strikeHits(game, framework, at);
+    const kills = hits.filter((hit) => hit.damage >= hit.unit.hp).length;
+    options.observer?.strike?.(framework, hits.length, hits.reduce((sum, hit) => sum + hit.xpLoss, 0), kills);
+    const ownStrike = framework.faction === game.playerFaction;
+    const seenBefore = new Set(hits.filter((hit) => isUnitVisibleTo(game, game.playerFaction, hit.unit)).map((hit) => hit.unit.id));
+    const seen = (unit: Unit) => seenBefore.has(unit.id);
+    for (const hit of hits) {
+      const { unit } = hit;
+      recordAttack(framework, unit, false, hit.damage >= unit.hp, "framework");
+      unit.hp -= hit.damage;
+      unit.xp = Math.max(0, unit.xp - hit.xpLoss);
+      const visible = seen(unit);
+      if (visible) {
+        logEvent(game, `${unit.name.ru} под ударом ${framework.name.ru}: −${hit.damage} HP${hit.xpLoss ? ", −1 опыт" : ""}.`,
+          `${unit.name.en} is hit by ${framework.name.en}: −${hit.damage} HP${hit.xpLoss ? ", −1 XP" : ""}.`);
+      }
+      if (unit.hp <= 0) {
+        removeUnit(unit);
+        if (visible) notifyDeath(unit);
+      }
+    }
+    if (!hits.length) {
+      if (ownStrike) notify("Фреймворк вышел, но его никто не установил.", "The framework shipped, but nobody installed it.");
+    } else if (ownStrike || hits.some((hit) => hit.unit.faction === game.playerFaction)) {
+      const joke = FRAMEWORK_JOKES[hash(`${game.seed}:${framework.id}:${game.turn}:strike`) % FRAMEWORK_JOKES.length];
+      const hidden = hits.filter((hit) => !seen(hit.unit)).length;
+      notify(`${framework.name.ru} выпускает новую версию: задето ${hits.length}${hidden ? ` (в тумане — ${hidden})` : ""}. ${joke.ru}`,
+        `${framework.name.en} ships a new version: ${hits.length} hit${hidden ? ` (${hidden} in the fog)` : ""}. ${joke.en}`);
+    }
+    return true;
   }
 
   function moveUnit(unit: Unit, x: number, y: number): boolean {
@@ -737,6 +799,11 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
       if (faction === game.playerFaction) incomeEvents.push({ id: ++ids.income, x: base.x, y: base.y, amount });
     }
     tickCityEffects(faction);
+    // Stun wears off at the end of the stunned side's turn; the following turn the unit is immune ("recovering").
+    for (const unit of game.units.filter((entry) => entry.faction === faction && entry.stun)) {
+      if (unit.stun === "recovering") delete unit.stun;
+      else unit.stun = "recovering";
+    }
     if (faction === game.playerFaction) {
       game.activeFaction = game.botFaction;
       for (const base of game.bases) delete base.captureResult;
@@ -750,8 +817,10 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
     game.activeFaction = game.playerFaction;
     logEvent(game, `Начался ход ${game.turn}.`, `Turn ${game.turn} begins.`);
     for (const unit of game.units) {
-      unit.moved = false;
-      unit.attacked = false;
+      // A unit stunned during the bot's turn skips this turn.
+      const stunned = unit.stun === "stunned";
+      unit.moved = stunned;
+      unit.attacked = stunned;
     }
     infrastructureBlackout(game.playerFaction);
     deliverOrders(game.playerFaction);
@@ -788,7 +857,21 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
       }
       case "ATTACK": {
         const attacker = actorUnit(command.unitId);
+        if (attacker?.kind === "framework") {
+          if (!frameworkStrike(attacker, { x: command.x, y: command.y })) {
+            throw new GameCommandError("Фреймворк сюда не достанет: нужна клетка на расстоянии 1–3, и юнит в этот ход ещё не атаковал.",
+              "The Framework can't reach that: pick a tile 1–3 away, and the unit must not have attacked this turn.");
+          }
+          break;
+        }
         const defender = game.units.find((unit) => unit.x === command.x && unit.y === command.y && unit.faction !== attacker?.faction);
+        if (attacker?.kind === "chatbot") {
+          if (!defender || !stunUnit(attacker, defender)) {
+            throw new GameCommandError("Не дозвониться: цель дальше 2 клеток, не видна, уже оглушена или только пришла в себя.",
+              "Can't get through: the target is more than 2 tiles away, out of sight, already stunned or just recovered.");
+          }
+          break;
+        }
         if (!attacker || !defender || !resolveAttack(attacker, defender)) {
           throw new GameCommandError("Цель недоступна для атаки или юнит уже сделал этот ход.",
             "The target is out of reach, or this unit has already acted.");
@@ -999,6 +1082,19 @@ const ORDER_ERRORS: Record<"faction" | "locked" | "pending" | "holding" | "token
   holding: { ru: "Руки заняты: сначала используй то, что уже привезли.", en: "Hands are full: use what was already delivered first." },
   tokens: { ru: "Не хватает токенов на заказ.", en: "Not enough tokens for the order." },
 };
+
+const STUN_JOKES: { ru: string; en: string }[] = [
+  { ru: "«Ваш звонок очень важен для нас».", en: "\"Your call is very important to us.\"" },
+  { ru: "«Оставайтесь на линии, вам ответит первый освободившийся оператор».", en: "\"Please hold, the next available agent will be with you shortly.\"" },
+  { ru: "«Для связи с оператором нажмите 0». Оператора нет.", en: "\"Press 0 to speak to an agent.\" There is no agent." },
+  { ru: "«Опишите проблему одним словом». Не получилось.", en: "\"Describe your issue in one word.\" It didn't work." },
+];
+
+const FRAMEWORK_JOKES: { ru: string; en: string }[] = [
+  { ru: "Вчерашний опыт устарел.", en: "Yesterday's experience is deprecated." },
+  { ru: "В вакансиях уже требуют пять лет опыта в нём.", en: "Job posts already ask for five years of it." },
+  { ru: "Документация будет позже.", en: "Docs coming soon." },
+];
 
 const COURIER_FAIL_JOKES: { ru: string; en: string }[] = [
   { ru: "Курьер ушёл в стартап.", en: "The courier left for a startup." },

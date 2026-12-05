@@ -45,6 +45,8 @@ export function checkInvariants(state: GameState, options: InvariantOptions = {}
     else if (tile.terrain === "water" && !tile.bridge) fail(`${unit.id} stands on water at ${key}`);
     if (unit.revealed && unit.kind !== "virus") fail(`${unit.id} is marked revealed but is not a virus`);
     if (unit.item && unit.faction !== "lorgoshki") fail(`${unit.id} holds a courier item but is not a Lorgoshki unit`);
+    if (unit.stun && unit.faction !== "lorgoshki") fail(`${unit.id} is stunned but only the Robots' chatbot stuns`);
+    if (unit.stun === "stunned" && (!unit.moved || !unit.attacked)) fail(`${unit.id} is stunned but can still act`);
     if (unit.kind === "virus" && state.bases.some((base) => base.x === unit.x && base.y === unit.y && base.owner !== unit.faction)) {
       fail(`virus ${unit.id} stands on a company it does not own at ${key}`);
     }

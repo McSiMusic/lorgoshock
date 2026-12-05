@@ -11,7 +11,7 @@ const CONTENT = {
     title: "Win the talent war.",
     intro: "Build a thriving company, explore the map, and outplay the rival corporation. Every turn is a chance to grow, recruit, or make a bold move.",
     mapSizes: "MAP SIZES · 8×8 · 16×16 · 24×24",
-    roadmap: "Coming next: a support chatbot, the framework of the week and a “Sell yourself” mini-game. Not in the game yet — the roadmap is still in a sync meeting.",
+    roadmap: "Coming next: a “Sell yourself” mini-game at takeovers and a smarter rival AI. Not in the game yet — the roadmap is still in a sync meeting.",
     roadmapLink: "Spec (in Russian)",
     goal: "Your objective",
     goalText: "Take over every rival company. If the opponent loses its last company, the game is yours. Neutral startups are useful stepping stones, but not required for victory.",
@@ -44,7 +44,7 @@ const CONTENT = {
     battleText: "Units can move and attack once per turn. Attacking first ends that unit’s movement; moving first still allows one attack. Healing, collecting coins, choosing a coffee bonus, and taking over a company use the unit’s action. Damage depends on the attacker's attack and the defender's defense, both scaled by remaining health; forests, mountains and your own company reduce damage by 25%. A surviving defender in range strikes back.",
     fogText: "Units reveal nearby tiles; mountains extend a unit’s sight. Explored areas remain known, but only nearby areas stay visible. The rival AI plays by the same fog: it only knows what it has explored.",
     tech: "Research and adapt",
-    techText: "Research costs 5, 10, then 15 tokens per branch level. Lorgoshki Networking: neutral companies are taken over at level 2, then Mid-level and Senior hiring. Robot Construction: +1 defense (IP68), then Worker bot v2 and v3. Robot StarLinkedIn: virus hiring with a 50% income cut, then 75%, then 2 damage per turn to enemies on infected cables. Lorgoshki Security: a “!” when a virus is within 3 tiles, then the distance to the nearest one, then a security check. Lorgoshki Delivery: couriers can bring a USB stick, then a capacity cut, then a med kit. Robot Social media is visible in the tree but not available yet.",
+    techText: "Research costs 5, 10, then 15 tokens per branch level. Lorgoshki Networking: neutral companies are taken over at level 2, then Mid-level and Senior hiring. Robot Construction: +1 defense (IP68), then Worker bot v2 and v3. Robot StarLinkedIn: virus hiring with a 50% income cut, then 75%, then 2 damage per turn to enemies on infected cables. Lorgoshki Security: a “!” when a virus is within 3 tiles, then the distance to the nearest one, then a security check. Lorgoshki Delivery: couriers can bring a USB stick, then a capacity cut, then a med kit. Robot Social networks: Support chatbot hiring, then the Framework; level 3 is still being discussed on a call.",
     sabotage: "Cables and viruses",
     cables: "Cables",
     cablesText: "Each side's cities are linked by the shortest land cables around mountains (N−1 for N cities). Your cables are always visible; enemy ones on explored tiles. An infected cable cuts the income of the cities at its ends by 50% (75% with StarLinkedIn 2); several infected cables don't stack.",
@@ -55,6 +55,11 @@ const CONTENT = {
     orderText: "Couriers aren't hired — Lorgoshki order them for a unit, for tokens, without spending its action. The parcel arrives at the start of your next turn: iced coffee (3), USB stick (5, Delivery 1), capacity cut (5, Delivery 2) or med kit (4, Delivery 3 — heals half of max HP on arrival). One order per unit; it holds one item to throw. Tip not included.",
     throwItem: "Throw it",
     throwText: "Throwing works like an attack: up to 3 tiles, after moving, spends the action. Iced coffee deals 2 damage to a visible enemy, no counterattack. A USB stick cuts a rival company's income by 50% (doesn't stack with a cable), a capacity cut takes 1 off its capacity — both for 3 of its turns. The owner can stand on the company and press Reboot to clear them early; a takeover clears them too.",
+    social: "Chatbots and frameworks",
+    chatbot: "Support chatbot",
+    chatbotText: "Robots, Social networks 1 (6 tokens, 6 HP, moves 2). Instead of hitting, it stuns an enemy within 2 tiles: no damage, no counterattack, and the target skips its next turn. The turn after that it can't be stunned again. A takeover in progress waits a turn. \"Your call is very important to us.\"",
+    framework: "Framework of the week",
+    frameworkText: "Robots, Social networks 2 (8 tokens, 6 HP, attack 3). Strikes a 3×3 area around any tile 1–3 away — fog included, someone may be hiding there. Full damage in the centre, half (at least 1) around it, and every enemy hit loses 1 XP (grades stay). Own units are safe, no counterattack. Tap once to preview, again to strike.",
     rover: "Robot rover",
     roverText: "A slow armored robot (5 tokens, 14 HP, attack 1, defense 3), hired right away. Any Lorgoshki delivery whose recipient is within 2 tiles of a rover is ruined, and the tokens burn — even if the rover is out of sight. Known rover zones turn red while you order.",
     security: "Fixing it",
@@ -74,7 +79,7 @@ const CONTENT = {
     title: "Выиграй битву за таланты.",
     intro: "Развивай успешные компании, исследуй карту и переиграй корпорацию-соперника. Каждый ход — шанс вырасти, нанять команду или рискнуть.",
     mapSizes: "РАЗМЕРЫ КАРТЫ · 8×8 · 16×16 · 24×24",
-    roadmap: "Дальше в планах: чат-бот поддержки, фреймворк недели и мини-игра «Продай себя». В игре этого пока нет — роадмап ещё на созвоне.",
+    roadmap: "Дальше в планах: мини-игра «Продай себя» при захвате и более хитрый ИИ соперника. В игре этого пока нет — роадмап ещё на созвоне.",
     roadmapLink: "Спецификация",
     goal: "Твоя цель",
     goalText: "Захвати все компании соперника. Если у врага не осталось компаний — ты победил. Свободные стартапы помогают расти, но для победы захватывать их необязательно.",
@@ -107,7 +112,7 @@ const CONTENT = {
     battleText: "Юнит может переместиться и атаковать по одному разу за ход. Атака до движения лишает его перемещения; после движения он всё ещё может атаковать. Лечение, сбор монет, кофе-бонус и захват компании расходуют действие. Урон зависит от атаки нападающего и защиты цели, обе пропорциональны оставшемуся здоровью; лес, горы и своя компания снижают урон на 25%. Выживший защитник в радиусе бьёт в ответ.",
     fogText: "Юниты открывают местность рядом с собой; с горы обзор увеличивается. Исследованные области остаются известными, но видны только клетки рядом с твоими силами. ИИ соперника играет в том же тумане: он знает только то, что сам разведал.",
     tech: "Исследуй и адаптируйся",
-    techText: "Исследования стоят 5, 10 и 15 токенов за уровни ветки. Нетворкинг Лоргошек: нейтральные компании достаются на 2-м уровне, затем найм Мидла и Сеньора. Конструкция Роботов: +1 к защите (IP68), затем роботы v2 и v3. StarLinkedIn Роботов: найм вируса и урезание дохода на 50%, затем 75%, затем 2 урона за ход врагам на заражённых кабелях. Служба безопасности Лоргошек: «!» при вирусе в радиусе 3, затем расстояние до ближайшего, затем проверка безопасности. Доставка Лоргошек: курьер может привезти флешку, затем «оптимизацию» вместимости, затем аптечку. Соцсети Роботов видны в дереве, но пока недоступны.",
+    techText: "Исследования стоят 5, 10 и 15 токенов за уровни ветки. Нетворкинг Лоргошек: нейтральные компании достаются на 2-м уровне, затем найм Мидла и Сеньора. Конструкция Роботов: +1 к защите (IP68), затем роботы v2 и v3. StarLinkedIn Роботов: найм вируса и урезание дохода на 50%, затем 75%, затем 2 урона за ход врагам на заражённых кабелях. Служба безопасности Лоргошек: «!» при вирусе в радиусе 3, затем расстояние до ближайшего, затем проверка безопасности. Доставка Лоргошек: курьер может привезти флешку, затем «оптимизацию» вместимости, затем аптечку. Соцсети Роботов: найм Чат-бота, затем Фреймворка; уровень 3 ещё обсуждают на созвоне.",
     sabotage: "Кабели и вирусы",
     cables: "Кабели",
     cablesText: "Города одной стороны связаны кратчайшими сухопутными кабелями в обход гор (N−1 на N городов). Свои кабели видны всегда, вражеские — на исследованных клетках. Заражённый кабель урезает доход городов на его концах на 50% (75% со StarLinkedIn 2); несколько заражений не складываются.",
@@ -118,6 +123,11 @@ const CONTENT = {
     orderText: "Курьеров не нанимают: Лоргошки заказывают их для юнита за токены, действие при этом не тратится. Посылка приходит в начале следующего хода: айс-кофе (3), флешка (5, Доставка 1), «оптимизация» вместимости (5, Доставка 2) или аптечка (4, Доставка 3 — сразу лечит половину макс. HP). Один заказ на юнита; в руках — один предмет для броска. Чаевые не включены.",
     throwItem: "Бросок",
     throwText: "Бросок — как атака: до 3 клеток, можно после движения, тратит действие. Айс-кофе наносит 2 урона видимому врагу без ответного удара. Флешка урезает доход вражеской компании на 50% (с кабелем не складывается), «оптимизация» снижает её вместимость на 1 — оба на 3 её хода. Владелец может встать на компанию и нажать «Перезагрузить», чтобы снять их раньше; захват тоже снимает эффекты.",
+    social: "Чат-боты и фреймворки",
+    chatbot: "Чат-бот поддержки",
+    chatbotText: "Роботы, Соцсети 1 (6 токенов, 6 HP, движение 2). Вместо удара оглушает врага в радиусе 2: без урона и ответного удара, цель пропускает следующий ход. Ход после этого её нельзя оглушить снова. Начатый захват ждёт ход. «Ваш звонок очень важен для нас».",
+    framework: "Фреймворк недели",
+    frameworkText: "Роботы, Соцсети 2 (8 токенов, 6 HP, атака 3). Бьёт по зоне 3×3 вокруг любой клетки на дистанции 1–3 — даже в тумане, вдруг там кто-то есть. В центре полный урон, вокруг половина (не меньше 1), и каждый задетый враг теряет 1 опыт (грейд остаётся). Своих не задевает, ответного удара нет. Первое нажатие — предпросмотр, второе — удар.",
     rover: "Ровер Роботов",
     roverText: "Медленный бронированный робот (5 токенов, 14 HP, атака 1, защита 3), нанимается сразу. Доставка Лоргошек, чей получатель в радиусе 2 от ровера, срывается, а токены сгорают — даже если ровера не видно. Известные зоны роверов краснеют, пока открыт заказ.",
     security: "Как чинить",
@@ -221,6 +231,12 @@ export default function RulesContent({ language, assetPrefix = "./", onClose }: 
         <div className="rules-extra"><strong>{content.order}</strong><p>{content.orderText}</p></div>
         <div className="rules-extra"><strong>{content.throwItem}</strong><p>{content.throwText}</p></div>
         <div className="rules-extra"><strong>{content.rover}</strong><p>{content.roverText}</p></div>
+      </section>
+
+      <section className="rules-section">
+        <div className="rules-section-heading"><span>11</span><div><h2>{content.social}</h2></div></div>
+        <div className="rules-extra"><strong>{content.chatbot}</strong><p>{content.chatbotText}</p></div>
+        <div className="rules-extra"><strong>{content.framework}</strong><p>{content.frameworkText}</p></div>
       </section>
       <footer className="rules-cta">
         <span>{content.close}</span>

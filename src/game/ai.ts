@@ -3,15 +3,20 @@ import { DELIVERY_ITEMS, UNIT_BY_TIER, UNIT_DEFINITIONS, type Base, type Cable, 
 import {
   availableTechnologyLevels, canAttack, canEnter, canHarvest, canInfect, canMoveTo, canPromote, canReboot, canSecurityCheck,
   cityCapacity, cityOccupancy, damage, gridDistance, hireCost, incomeForRank, isExplored, isUnitUnlocked, isUnitVisibleTo,
-  canOrder, movementRange, resourceCost, roversNear, shortestPath, throwTargets, virusWarning, xpToPromote,
+  canOrder, movementRange, resourceCost, roversNear, shortestPath, strikePreview, strikeTargets, throwTargets, virusWarning, xpToPromote,
 } from "./rules";
 import { researchCost } from "./technologies";
 
 /**
  * Research ladder per faction: the lowest level first, ties in this order.
- * Lorgoshki: Networking (grades), Delivery and the security team; Robots: Construction (grades) and StarLinkedIn (viruses).
+ * Lorgoshki: Networking (grades), Delivery and the security team; Robots: Construction (grades), StarLinkedIn (viruses)
+ * and Social networks (chatbot, framework).
  */
-const RESEARCH_BRANCHES: Record<Faction, number[]> = { lorgoshki: [0, 1, 2], robots: [0, 1] };
+const RESEARCH_BRANCHES: Record<Faction, number[]> = { lorgoshki: [0, 1, 2], robots: [0, 1, 2] };
+/** At most this many chatbots / frameworks at once (and one per three seen enemy units). */
+const MAX_SUPPORT = 2;
+/** Fragile ranged robots (6 HP): they keep their distance. */
+const FRAGILE = new Set(["chatbot", "framework"]);
 /** At most this many rovers at once (and one per three seen enemy units). */
 const MAX_ROVERS = 2;
 /** Courier orders per turn and the tokens the AI keeps after an order. */
@@ -81,11 +86,11 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
 
   for (const visit of [...game.coinVisits]) {
     const unit = game.units.find((candidate) => candidate.id === visit.unitId && candidate.faction === bot);
-    if (unit && visit.readyTurn <= game.turn) exec({ type: "COLLECT_COINS", unitId: unit.id });
+    if (unit && visit.readyTurn <= game.turn && !unit.moved && !unit.attacked) exec({ type: "COLLECT_COINS", unitId: unit.id });
   }
   for (const visit of [...game.coffeeBreaks]) {
     const unit = game.units.find((candidate) => candidate.id === visit.unitId && candidate.faction === bot);
-    if (!unit || visit.readyTurn > game.turn) continue;
+    if (!unit || visit.readyTurn > game.turn || unit.moved || unit.attacked) continue;
     // Experience only when it makes the visitor promotable right away; otherwise tokens.
     const needed = xpToPromote(unit);
     const promotes = needed !== null && unit.xp < needed && unit.xp + 1 >= needed;
@@ -110,7 +115,14 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
     const rovers = game.units.filter((unit) => unit.faction === bot && unit.kind === "rover").length;
     // Rovers ruin Lorgoshki deliveries: worth having once the enemy is in sight.
     const wantRover = available.includes("rover") && seenEnemies > 0 && rovers < Math.min(MAX_ROVERS, Math.ceil(seenEnemies / 3));
-    const kind = wantVirus ? "virus" : wantRover ? "rover" : available.filter((candidate) => candidate !== "virus" && candidate !== "rover").at(-1);
+    const own = (kind: string) => game.units.filter((unit) => unit.faction === bot && unit.kind === kind).length;
+    const supportCap = Math.min(MAX_SUPPORT, Math.ceil(seenEnemies / 3));
+    // A framework pays off against a group, a chatbot against anyone in sight.
+    const wantFramework = available.includes("framework") && seenEnemies >= 2 && own("framework") < supportCap;
+    const wantChatbot = available.includes("chatbot") && seenEnemies > 0 && own("chatbot") < supportCap;
+    const special = new Set(["virus", "rover", "chatbot", "framework"]);
+    const kind = wantVirus ? "virus" : wantRover ? "rover" : wantFramework ? "framework" : wantChatbot ? "chatbot"
+      : available.filter((candidate) => !special.has(candidate)).at(-1);
     if (kind) exec({ type: "HIRE", baseId: base.id, kind });
   }
   // Surplus tokens go into technologies: the lowest level of the faction's ladder first.
@@ -151,6 +163,9 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
     // A spotted virus first: it has 1 HP and hides again as soon as it moves.
     const spotted = enemyUnits.find((enemy) => enemy.kind === "virus" && game.units.includes(enemy) && canAttack(game, unit, enemy));
     if (spotted && exec({ type: "ATTACK", unitId: unit.id, x: spotted.x, y: spotted.y })) continue;
+    // Chatbot and framework act from range first; afterwards they only reposition.
+    if (unit.kind === "chatbot" && stunBest(unit)) continue;
+    if (unit.kind === "framework" && strikeBest(unit)) continue;
     if (canReboot(game, unit) && exec({ type: "REBOOT", unitId: unit.id })) continue;
     // A delivered USB stick or capacity cut goes into the best company in range right away.
     if (unit.item && unit.item !== "icedCoffee" && throwAt(unit)) continue;
@@ -165,7 +180,8 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
     const enemies = enemyUnits
       .filter((enemy) => game.units.includes(enemy) && canAttack(game, unit, enemy))
       .map((enemy) => ({ enemy, dealt: damage(unit, enemy, game) }))
-      .sort((a, b) => b.dealt - a.dealt);
+      // Chatbots and frameworks are fragile and dangerous: worth hitting first.
+      .sort((a, b) => b.dealt + (FRAGILE.has(b.enemy.kind) ? 3 : 0) - a.dealt - (FRAGILE.has(a.enemy.kind) ? 3 : 0));
 
     if (!enemies.length && unit.hp <= UNIT_DEFINITIONS[unit.kind].maxHp / 2
       && !unit.moved && !unit.attacked
@@ -215,6 +231,8 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
             + (tile.poi && !tile.poiClaimed ? 7 : 0)
             // Rover: a wall that ruins deliveries — stand where many enemies are within 2 tiles.
             + (unit.kind === "rover" ? enemyUnits.filter((enemy) => game.units.includes(enemy) && gridDistance(enemy, tile) <= 2).length * 5 : 0)
+            // Chatbot / framework: an enemy within reach but not next to it.
+            + (FRAGILE.has(unit.kind) ? fragileScore(unit, tile) : 0)
             + (revealsUnknown(tile) ? 4 : 0)
             - distanceToBase * 1.8
             - (enemies.some(({ enemy }) => gridDistance(enemy, tile) <= 1) ? 8 : 0);
@@ -228,6 +246,7 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
       }
     }
     if (game.units.includes(unit) && unit.moved && !unit.attacked && game.status === "running" && unit.item && throwTargets(game, unit).length) throwAt(unit);
+    if (game.units.includes(unit) && unit.kind === "framework" && !unit.attacked && game.status === "running") strikeBest(unit);
     if (game.units.includes(unit) && unit.moved && !unit.attacked && game.status === "running") {
       const enemy = game.units
         .filter((candidate) => canAttack(game, unit, candidate))
@@ -237,6 +256,40 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
     if (game.units.includes(unit) && game.status === "running" && canPromote(game, unit)) exec({ type: "PROMOTE", unitId: unit.id });
   }
   return { commands, rejected };
+
+  /** Chatbot: stun the most dangerous enemy in reach (attack × health), preferring one next to our units. */
+  function stunBest(chatbot: Unit): boolean {
+    const target = enemyUnits
+      .filter((enemy) => game.units.includes(enemy) && canAttack(game, chatbot, enemy))
+      .map((enemy) => ({
+        enemy,
+        score: UNIT_DEFINITIONS[enemy.kind].attack * enemy.hp / UNIT_DEFINITIONS[enemy.kind].maxHp
+          + (game.units.some((own) => own.faction === bot && gridDistance(own, enemy) <= 1) ? 3 : 0),
+      }))
+      .sort((a, b) => b.score - a.score)[0];
+    return Boolean(target && exec({ type: "ATTACK", unitId: chatbot.id, x: target.enemy.x, y: target.enemy.y }));
+  }
+
+  /** Framework: the centre with the best expected result against visible enemies (no blind shots into the fog). */
+  function strikeBest(framework: Unit): boolean {
+    let best: { x: number; y: number; score: number } | null = null;
+    for (const cell of strikeTargets(game, framework)) {
+      const hits = strikePreview(game, framework, cell);
+      if (!hits.length) continue;
+      const score = hits.reduce((sum, hit) => sum + hit.damage + (hit.damage >= hit.unit.hp ? 12 : 0) + hit.xpLoss * 2, 0);
+      if (!best || score > best.score) best = { ...cell, score };
+    }
+    return Boolean(best && exec({ type: "ATTACK", unitId: framework.id, x: best.x, y: best.y }));
+  }
+
+  /** Where a fragile ranged robot wants to stand: an enemy within 2..range tiles, nobody adjacent. */
+  function fragileScore(unit: Unit, tile: { x: number; y: number }): number {
+    const range = UNIT_DEFINITIONS[unit.kind].range;
+    const live = enemyUnits.filter((enemy) => game.units.includes(enemy));
+    const inReach = live.some((enemy) => gridDistance(enemy, tile) >= 2 && gridDistance(enemy, tile) <= range);
+    const adjacent = live.filter((enemy) => gridDistance(enemy, tile) <= 1).length;
+    return (inReach ? 8 : 0) - adjacent * 10;
+  }
 
   /** Throws the held item at its best target in range: coffee at the weakest enemy, a USB stick / capacity cut at the best company. */
   function throwAt(unit: Unit): boolean {

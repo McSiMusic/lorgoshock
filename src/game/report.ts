@@ -37,6 +37,7 @@ export type BalanceSummary = {
   /** Share of the side's income lost to infected cables (%), infections and spotted viruses per game. */
   sabotage: { incomeLost: Record<Faction, number>; infectionsPerGame: number; rebootsPerGame: number; revealedPerGame: number };
   deliveries?: { orderedPerGame: Partial<Record<DeliveryItem, number>>; failedShare: number; throwsPerGame: number };
+  social?: { stunsPerGame: number; strikesPerGame: number; hitsPerStrike: number; xpLostPerGame: number; killsPerGame: number };
   rejected: number;
   violations: string[];
   ms: number;
@@ -132,6 +133,14 @@ export function summarize(results: GameResult[], params: Record<string, unknown>
         results.reduce((sum, result) => sum + (result.deliveries?.failed ?? 0) + (result.deliveries?.delivered ?? 0), 0)),
       throwsPerGame: average(results.map((result) => result.actions.lorgoshki.THROW ?? 0)),
     },
+    social: {
+      stunsPerGame: average(results.map((result) => result.social?.stuns ?? 0)),
+      strikesPerGame: average(results.map((result) => result.social?.strikes ?? 0)),
+      hitsPerStrike: average([results.reduce((sum, result) => sum + (result.social?.hits ?? 0), 0)
+        / Math.max(1, results.reduce((sum, result) => sum + (result.social?.strikes ?? 0), 0))]),
+      xpLostPerGame: average(results.map((result) => result.social?.xpLost ?? 0)),
+      killsPerGame: average(results.map((result) => result.social?.kills ?? 0)),
+    },
     rejected: results.reduce((sum, result) => sum + result.rejected, 0),
     violations: results.flatMap((result) => result.violations),
     ms: Math.round(results.reduce((sum, result) => sum + result.ms, 0)),
@@ -219,6 +228,9 @@ export function renderMarkdown(summary: BalanceSummary, previous?: BalanceSummar
   push("", "## Courier deliveries", "",
     `Orders per game: ${DELIVERY_ORDER.map((item) => `${item} ${summary.deliveries?.orderedPerGame[item] ?? 0}`).join(", ")}.`,
     `Ruined by rovers: ${summary.deliveries?.failedShare ?? 0}% of arrivals. Throws per game: ${summary.deliveries?.throwsPerGame ?? 0}.`);
+  push("", "## Social networks", "",
+    `Chatbot stuns per game: ${summary.social?.stunsPerGame ?? 0}. Framework strikes per game: ${summary.social?.strikesPerGame ?? 0} `
+      + `(${summary.social?.hitsPerStrike ?? 0} enemies hit per strike, ${summary.social?.killsPerGame ?? 0} kills, ${summary.social?.xpLostPerGame ?? 0} XP knocked off per game).`);
 
   push("", "## AI strategies", "", "n/a — strategies arrive in stage 6 (see the `lorgoshock-enemy-ai` skill).");
 

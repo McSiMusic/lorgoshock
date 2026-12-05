@@ -11,12 +11,13 @@ const name = z.object({ en: z.string().min(1), ru: z.string().min(1) });
 const position = { x: z.number().int().nonnegative(), y: z.number().int().nonnegative() };
 const unit = z.object({
   id: z.string().min(1), name, gender: z.enum(["male", "female"]), ...position, faction,
-  kind: z.enum(["junior", "middle", "senior", "workerBot", "workerBotV2", "workerBotV3", "virus", "rover"]),
+  kind: z.enum(["junior", "middle", "senior", "workerBot", "workerBotV2", "workerBotV3", "virus", "rover", "chatbot", "framework"]),
   homeBaseId: z.string().nullable(), hp: z.number().positive(), xp: z.number().int().nonnegative(), moved: z.boolean(), attacked: z.boolean(),
   coffeeBoostTurn: z.number().int().positive().optional(),
   coffeeMovementBoost: z.boolean().optional(),
   revealed: z.literal(true).optional(),
   item: z.enum(["icedCoffee", "usb", "capacityCut"]).optional(),
+  stun: z.enum(["stunned", "recovering"]).optional(),
 });
 const cityEffect = z.object({ faction, turnsLeft: z.number().int().min(1).max(3) });
 const delivery = z.object({
@@ -90,6 +91,8 @@ export const savedGameSchema: z.ZodType<GameState> = z.object({
     && state.deliveries.every((entry) => entry.id < state.nextDeliveryId
       && state.units.some((unit) => unit.id === entry.unitId && unit.faction === "lorgoshki"))
     && state.units.every((unit) => !unit.item || unit.faction === "lorgoshki")
+    // Only the Robots' chatbot stuns, so only Lorgoshki units can be stunned.
+    && state.units.every((unit) => !unit.stun || unit.faction === "lorgoshki")
     && state.bases.every((base) => [base.usb, base.capacityCut].every((effect) => !effect || (base.owner !== null && effect.faction !== base.owner)))
     && (state.botExplored === undefined || state.botExplored.length === state.size * state.size);
   if (!valid) ctx.addIssue({ code: "custom", message: "Invalid saved game state" });

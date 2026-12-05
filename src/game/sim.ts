@@ -27,6 +27,8 @@ export type GameResult = {
   sabotage: { incomeLost: Record<Faction, number>; income: Record<Faction, number>; virusesRevealed: number };
   /** Courier deliveries: orders per item, and how many arrived or were ruined by a rover. */
   deliveries: { ordered: Partial<Record<DeliveryItem, number>>; delivered: number; failed: number };
+  /** Social networks: chatbot stuns, framework strikes, enemies hit, XP knocked off and kills by strikes. */
+  social: { stuns: number; strikes: number; hits: number; xpLost: number; kills: number };
   rejected: number;
   violations: string[];
   replay?: Replay;
@@ -71,6 +73,7 @@ export function playGame(options: GameOptions): GameResult {
     actions: { lorgoshki: {}, robots: {} }, damageByKind: {}, killsByKind: {}, rejected: 0, violations: [], ms: 0,
     sabotage: { incomeLost: { lorgoshki: 0, robots: 0 }, income: { lorgoshki: 0, robots: 0 }, virusesRevealed: 0 },
     deliveries: { ordered: {}, delivered: 0, failed: 0 },
+    social: { stuns: 0, strikes: 0, hits: 0, xpLost: 0, kills: 0 },
   };
   const commands: PlayCommand[] = [];
   const base = createSession(state, {
@@ -78,6 +81,15 @@ export function playGame(options: GameOptions): GameResult {
       combat(attacker, _defender, dealt, _counter, lethal) {
         result.damageByKind[attacker.kind] = (result.damageByKind[attacker.kind] ?? 0) + dealt;
         if (lethal) result.killsByKind[attacker.kind] = (result.killsByKind[attacker.kind] ?? 0) + 1;
+      },
+      stun() {
+        result.social.stuns += 1;
+      },
+      strike(_attacker, hits, xpLost, kills) {
+        result.social.strikes += 1;
+        result.social.hits += hits;
+        result.social.xpLost += xpLost;
+        result.social.kills += kills;
       },
       delivery(_item, delivered) {
         if (delivered) result.deliveries.delivered += 1;

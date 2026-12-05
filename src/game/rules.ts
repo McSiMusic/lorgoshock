@@ -1,5 +1,6 @@
 import {
   DELIVERY_ITEMS,
+  FRAMEWORK_AREA,
   GRADE_LINE,
   MAP_SIZES,
   ROVER_RADIUS,
@@ -132,12 +133,64 @@ export function cityOccupancy(state: Pick<GameState, "units">, base: Base): numb
   return state.units.filter((unit) => unit.homeBaseId === base.id && unit.faction === base.owner).length;
 }
 
+/**
+ * A unit attack on a unit. The chatbot's "attack" stuns instead (a target already stunned or recovering is immune);
+ * the framework strikes a tile instead (see canStrikeAt).
+ */
 export function canAttack(state: GameState, attacker: Unit, defender: Unit): boolean {
-  return state.status === "running"
+  return state.status === "running" && attacker.kind !== "framework"
     && attacker.faction !== defender.faction && !attacker.attacked
     && UNIT_DEFINITIONS[attacker.kind].attack > 0
     && isUnitVisibleTo(state, attacker.faction, defender)
-    && gridDistance(attacker, defender) <= attackRange(state, attacker);
+    && gridDistance(attacker, defender) <= attackRange(state, attacker)
+    && (attacker.kind !== "chatbot" || !defender.stun);
+}
+
+/** Whether `unit` answers an attack from `distance`: stunned units, chatbots and frameworks never counterattack. */
+export function canCounterattack(state: GameState, unit: Unit, distance: number): boolean {
+  return unit.stun !== "stunned" && unit.kind !== "chatbot" && unit.kind !== "framework"
+    && UNIT_DEFINITIONS[unit.kind].attack > 0 && attackRange(state, unit) >= distance;
+}
+
+/** A framework strike centre: any tile 1..range away, even in the fog or empty (someone may be hiding there). */
+export function canStrikeAt(state: GameState, unit: Unit, at: { x: number; y: number }): boolean {
+  return state.status === "running" && unit.kind === "framework" && !unit.attacked && unit.faction === state.activeFaction
+    && inBounds(at.x, at.y, state.size) && gridDistance(unit, at) >= 1 && gridDistance(unit, at) <= attackRange(state, unit);
+}
+
+export function strikeTargets(state: GameState, unit: Unit): Array<{ x: number; y: number }> {
+  if (unit.kind !== "framework" || unit.attacked) return [];
+  return state.tiles.filter((tile) => canStrikeAt(state, unit, tile)).map(({ x, y }) => ({ x, y }));
+}
+
+/** Tiles of the 3×3 strike zone around a centre (clipped to the map). */
+export function strikeArea(state: Pick<GameState, "size">, at: { x: number; y: number }): Array<{ x: number; y: number }> {
+  const cells: Array<{ x: number; y: number }> = [];
+  for (let dy = -FRAMEWORK_AREA; dy <= FRAMEWORK_AREA; dy++) for (let dx = -FRAMEWORK_AREA; dx <= FRAMEWORK_AREA; dx++) {
+    if (inBounds(at.x + dx, at.y + dy, state.size)) cells.push({ x: at.x + dx, y: at.y + dy });
+  }
+  return cells;
+}
+
+/** Full damage in the centre, half (rounded down, at least 1) on the ring around it. */
+export function strikeDamage(state: GameState, attacker: Unit, target: Unit, center: { x: number; y: number }): number {
+  const full = damage(attacker, target, state);
+  return target.x === center.x && target.y === center.y ? full : Math.max(1, Math.floor(full / 2));
+}
+
+export type StrikeHit = { unit: Unit; damage: number; xpLoss: number };
+
+/** Enemy units a strike hits (all of them, or only those `attacker`'s side sees — for previews and the AI). */
+export function strikeHits(state: GameState, attacker: Unit, at: { x: number; y: number }, seenOnly = false): StrikeHit[] {
+  return state.units
+    .filter((unit) => unit.faction !== attacker.faction && gridDistance(unit, at) <= FRAMEWORK_AREA
+      && (!seenOnly || isUnitVisibleTo(state, attacker.faction, unit)))
+    .map((unit) => ({ unit, damage: strikeDamage(state, attacker, unit, at), xpLoss: unit.xp > 0 ? 1 : 0 }));
+}
+
+/** What the attacker's side can expect from a strike (visible enemies only: no peeking into the fog). */
+export function strikePreview(state: GameState, attacker: Unit, at: { x: number; y: number }): StrikeHit[] {
+  return strikeHits(state, attacker, at, true);
 }
 
 export function canHarvestWithinCity(base: Base, tile: { x: number; y: number }): boolean {
@@ -351,6 +404,7 @@ export function canEnter(state: Pick<GameState, "bases">, unit: Pick<Unit, "kind
 export function hasUnitAction(state: GameState, unit: Unit): boolean {
   if (state.status !== "running" || unit.faction !== state.playerFaction) return false;
   if (state.units.some((target) => canAttack(state, unit, target)) || canPromote(state, unit)) return true;
+  if (strikeTargets(state, unit).some((cell) => strikePreview(state, unit, cell).length)) return true;
   if (canInfect(state, unit) || canReboot(state, unit) || canSecurityCheck(state, unit)) return true;
   if (throwTargets(state, unit).length) return true;
   if (unit.moved || unit.attacked) return false;
