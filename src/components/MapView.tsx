@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Application, Assets, Container, Graphics, Sprite, Text, Texture } from "pixi.js";
+import { Application, Assets, BitmapText, Container, Graphics, Sprite, Text, Texture } from "pixi.js";
 import { OutlineFilter } from "pixi-filters";
 import { createIsometricGrid, fleePosition, initialMapZoom, screenToTile, tileCenter } from "../game/isometric";
 import { buildingKind, buildingLayout } from "../game/buildings";
@@ -492,18 +492,20 @@ function drawUnit(
     root.addChild(wind);
   }
   root.addChild(character);
-  const healthWidth = Math.max(6, size * 0.63);
-  const health = new Graphics();
-  health.roundRect(x - healthWidth / 2, y + unitTileHeight * 0.55, healthWidth, Math.max(1.1, size * 0.055), 1)
-    .fill({ color: 0x183040 });
-  health.roundRect(
-    x - healthWidth / 2,
-    y + unitTileHeight * 0.55,
-    healthWidth * (unit.hp / UNIT_DEFINITIONS[unit.kind].maxHp),
-    Math.max(1.1, size * 0.055),
-    1,
-  ).fill({ color: isHuman ? 0xffdf68 : 0x63ffe1 });
-  root.addChild(health);
+  // Health as a number in a faction-coloured pill (a bitmap font: glyphs are cached, cheap to redraw every frame).
+  const wounded = unit.hp < UNIT_DEFINITIONS[unit.kind].maxHp;
+  const hpText = new BitmapText({ text: String(unit.hp), style: { fontFamily: "Arial", fontWeight: "bold", fontSize: 28, fill: 0x111a24 } });
+  const hpHeight = Math.max(9, size * 0.3);
+  hpText.scale.set(hpHeight / 28 * 0.82);
+  hpText.anchor.set(0.5, 0.5);
+  const hpWidth = Math.max(hpHeight * 1.25, hpText.width + hpHeight * 0.6);
+  const hpY = y + unitTileHeight * 0.62;
+  const pill = new Graphics();
+  pill.roundRect(x - hpWidth / 2, hpY - hpHeight / 2, hpWidth, hpHeight, hpHeight / 2)
+    .fill({ color: isHuman ? 0xffdf68 : 0x63ffe1 })
+    .stroke({ color: wounded ? 0xff5a5a : 0x13263a, width: Math.max(1, hpHeight * 0.12) });
+  hpText.position.set(x, hpY + hpHeight * 0.04);
+  root.addChild(pill, hpText);
   if (showShield && hasCover(game, unit)) {
     const shield = new Graphics();
     const sx = x + size * 0.47, sy = y - unitTileHeight * 1.65;

@@ -15,7 +15,6 @@ import {
   cityCapacity,
   cityOccupancy,
   createGame,
-  DAMAGE_DEFENSE_SCALE,
   damage,
   effectiveDefense,
   effectiveAttack,
@@ -262,57 +261,69 @@ describe("game rules", () => {
     expect([1, 2, 3, 4].map(progressToNextRank)).toEqual([2, 3, 4, 4]);
   });
 
-  it("calculates damage as attack × K / (K + defense), both scaled by health", () => {
+  it("deals attack − defense between healthy units: the agreed hit counts", () => {
     const game = createGame("combat", 16, "lorgoshki");
     game.bases = game.bases.filter((base) => base.owner === null);
     for (const tile of game.tiles) tile.terrain = "plain";
     const [a, b] = game.units;
-    Object.assign(b, { faction: "lorgoshki", x: 8, y: 8 });
+    Object.assign(b, { faction: "robots", x: 8, y: 8 });
+    Object.assign(a, { faction: "lorgoshki" });
     const fight = (attacker: UnitKind, defender: UnitKind) => {
       Object.assign(a, { kind: attacker, hp: UNIT_DEFINITIONS[attacker].maxHp });
       Object.assign(b, { kind: defender, hp: UNIT_DEFINITIONS[defender].maxHp });
       return damage(a, b, game);
     };
-    // Full health, no cover (spec examples with K = 5).
-    expect(DAMAGE_DEFENSE_SCALE).toBe(5);
-    expect(fight("junior", "junior")).toBe(2);
-    expect(fight("senior", "junior")).toBe(4);
-    expect(fight("junior", "senior")).toBe(1);
-    expect(fight("senior", "senior")).toBe(3);
+    const table: Array<[UnitKind, UnitKind, number]> = [
+      ["junior", "workerBot", 5], ["junior", "workerBotV2", 4], ["junior", "workerBotV3", 4], ["junior", "rover", 2],
+      ["middle", "workerBot", 8], ["middle", "workerBotV2", 7], ["middle", "workerBotV3", 7], ["middle", "rover", 5],
+      ["senior", "workerBot", 10], ["senior", "workerBotV2", 9], ["senior", "workerBotV3", 9], ["senior", "rover", 7],
+    ];
+    for (const [attacker, defender, dealt] of table) expect(fight(attacker, defender), `${attacker} → ${defender}`).toBe(dealt);
+    // Two juniors take a healthy v1 down in two hits; a mid needs three, a senior four; a senior one-shots a junior.
+    expect(Math.ceil(UNIT_DEFINITIONS.workerBot.maxHp / fight("junior", "workerBot"))).toBe(2);
+    expect(Math.ceil(UNIT_DEFINITIONS.workerBotV2.maxHp / fight("junior", "workerBotV2"))).toBe(3);
+    expect(Math.ceil(UNIT_DEFINITIONS.workerBotV3.maxHp / fight("junior", "workerBotV3"))).toBe(4);
+    // Mirror: the robots hit back the same, and the rover barely scratches anyone.
+    Object.assign(a, { faction: "robots" });
+    Object.assign(b, { faction: "lorgoshki" });
+    expect(fight("workerBot", "junior")).toBe(5);
+    expect(fight("workerBotV2", "junior")).toBe(8);
+    expect(fight("workerBotV3", "junior")).toBe(10);
+    expect(fight("rover", "junior")).toBe(1);
     // A wounded defender defends weaker; a wounded attacker hits weaker; never below 1 or above the target's HP.
-    fight("senior", "senior");
+    fight("workerBotV3", "senior");
     b.hp = 3;
     expect(damage(a, b, game)).toBe(3);
+    fight("workerBotV3", "senior");
+    a.hp = 5;
+    expect(damage(a, b, game)).toBe(Math.max(1, Math.round(11 * 5 / 15 - 2)));
     a.hp = 1;
     expect(damage(a, b, game)).toBe(1);
   });
 
-  it("scales attack with health and applies 25% terrain cover after rounding", () => {
+  it("gives +1 defense in cover (forest, mountain, own company); felled forest gives none", () => {
     const game = createGame("cover-combat", 16, "lorgoshki");
     const [attacker, defender] = game.units;
-    attacker.kind = "senior";
-    attacker.hp = 15;
-    defender.kind = "workerBotV3";
-    defender.hp = 14;
-    Object.assign(defender, { x: 8, y: 8 });
+    Object.assign(attacker, { kind: "senior", hp: 15 });
+    Object.assign(defender, { kind: "workerBotV3", hp: 15, x: 8, y: 8 });
+    game.tech.robots[0] = 0;
     game.bases = game.bases.filter((base) => base.x !== 8 || base.y !== 8);
     const tile = game.tiles[defender.y * game.size + defender.x];
     tile.terrain = "plain";
-    // 4.5 × 5 / (5 + 3) = 2.81
-    expect(damage(attacker, defender, game)).toBe(3);
+    expect(damage(attacker, defender, game)).toBe(9);
     for (const terrain of ["forest", "mountain"] as const) {
       tile.terrain = terrain;
-      expect(damage(attacker, defender, game)).toBe(Math.round(4.5 * 5 / 8 * 0.75));
+      expect(damage(attacker, defender, game)).toBe(8);
     }
     tile.terrain = "plain";
     attacker.hp = 10;
-    expect(effectiveAttack(game, attacker)).toBe(3);
-    expect(damage(attacker, defender, game)).toBe(2);
+    expect(effectiveAttack(game, attacker)).toBeCloseTo(11 * 10 / 15);
+    expect(damage(attacker, defender, game)).toBe(Math.round(11 * 10 / 15 - 2));
     tile.terrain = "forest";
-    expect(damage(attacker, defender, game)).toBe(1);
+    expect(damage(attacker, defender, game)).toBe(Math.round(11 * 10 / 15 - 3));
     tile.poi = null;
     tile.poiClaimed = true;
-    expect(damage(attacker, defender, game)).toBe(2);
+    expect(damage(attacker, defender, game)).toBe(Math.round(11 * 10 / 15 - 2));
   });
 
   it("protects only a company's owner, not a unit capturing it", () => {
@@ -343,9 +354,9 @@ describe("game rules", () => {
     game.bases = game.bases.filter((base) => base.x !== 8 || base.y !== 8);
     game.tiles[8 * game.size + 8].terrain = "plain";
     const before = damage(attacker, defender, game);
-    expect(effectiveDefense(game, defender)).toBe(2);
+    expect(effectiveDefense(game, defender)).toBe(1);
     game.tech[defender.faction][0] = 1; // IP68: +1 robot defense
-    expect(effectiveDefense(game, defender)).toBe(3);
+    expect(effectiveDefense(game, defender)).toBe(2);
     expect(damage(attacker, defender, game)).toBeLessThan(before);
   });
 

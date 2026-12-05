@@ -65,18 +65,18 @@ export function availableTechnologyLevels(faction: Faction, branch: number): num
   return IMPLEMENTED_TECHNOLOGY_LEVELS[faction][branch] ?? 0;
 }
 
-/** Damage tuning constant (draft): higher = defense matters less. */
-export const DAMAGE_DEFENSE_SCALE = 5;
+/** Cover (forest, mountain, own company) adds this much defense. */
+export const COVER_DEFENSE = 1;
 
 /**
- * damage = round(attack × hpA/maxHpA × K / (K + defense × hpD/maxHpD) × cover), clamped to [1, defender hp].
- * Defense always reduces the damage a unit takes; wounded units hit and defend weaker.
+ * damage = round(attack × hpA/maxHpA − (defense × hpD/maxHpD + cover)), clamped to [1, defender hp].
+ * Healthy units deal exactly "attack − defense"; wounded units hit and defend weaker.
  */
 export function damage(attacker: Unit, defender: Unit, state: GameState): number {
-  const defenseForce = effectiveDefense(state, defender) * defender.hp / UNIT_DEFINITIONS[defender.kind].maxHp;
-  const raw = effectiveAttack(state, attacker) * DAMAGE_DEFENSE_SCALE / (DAMAGE_DEFENSE_SCALE + defenseForce);
-  const cover = hasCover(state, defender) ? 0.75 : 1;
-  return Math.max(1, Math.min(defender.hp, Math.round(raw * cover)));
+  const defenseForce = effectiveDefense(state, defender) * defender.hp / UNIT_DEFINITIONS[defender.kind].maxHp
+    + (hasCover(state, defender) ? COVER_DEFENSE : 0);
+  const raw = effectiveAttack(state, attacker) - defenseForce;
+  return Math.max(1, Math.min(defender.hp, Math.round(raw)));
 }
 
 /** Grade index of a unit in its faction's grade line, or -1 if the unit has no grades. */

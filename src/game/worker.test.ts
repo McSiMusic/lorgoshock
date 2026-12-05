@@ -516,7 +516,7 @@ describe("game worker commands", () => {
     const game = worker.send({ type: "START", seed: "counterattack-range", size: 16, faction: "lorgoshki" }).state!;
     const [attacker, defender] = game.units;
     Object.assign(attacker, { kind: "senior", hp: 15, x: 6, y: 6 });
-    Object.assign(defender, { kind: "workerBot", hp: 8, x: 7, y: 6 });
+    Object.assign(defender, { kind: "workerBotV3", hp: 15, x: 7, y: 6 });
     game.bases = game.bases.filter((base) => base.x !== 7 || base.y !== 6);
     game.tiles[6 * game.size + 7].explored = true;
     const result = worker.send({ type: "ATTACK", unitId: attacker.id, x: defender.x, y: defender.y });
@@ -1025,7 +1025,7 @@ describe("game worker commands", () => {
     game.bases = [home, enemy];
     resetTerritories(game);
     Object.assign(unit, { x: 3, y: 3, hp: 1 });
-    const maximum = faction === "lorgoshki" ? 5 : 8;
+    const maximum = UNIT_DEFINITIONS[unit.kind].maxHp;
     const check = (x: number, y: number, expected: number) => {
       Object.assign(unit, { x, y, hp: 1, moved: false, attacked: false });
       expect(worker.send({ type: "HEAL", unitId: unit.id }).type).toBe("STATE");
@@ -1058,7 +1058,7 @@ describe("game worker commands", () => {
     Object.assign(game.bases[1], { x: 10, y: 10 });
     for (const tile of game.tiles) Object.assign(tile, { terrain: "plain", poi: null, geese: false });
     worker.send({ type: "END_TURN" });
-    expect(bot.hp).toBe(5);
+    expect(bot.hp).toBe(1 + Math.ceil(UNIT_DEFINITIONS[bot.kind].maxHp / 2));
     expect({ x: bot.x, y: bot.y }).toEqual({ x: 10, y: 10 });
   });
 

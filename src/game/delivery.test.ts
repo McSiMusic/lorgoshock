@@ -3,7 +3,7 @@ import { centreStop } from "./testing/capture";
 import { runAiTurn } from "./ai";
 import { applyCommand } from "./engine";
 import { checkInvariants } from "./invariants";
-import { UNIT_DEFINITIONS, type Base, type Faction, type GameState, type Unit, type UnitKind } from "./model";
+import { COFFEE_THROW_DAMAGE, UNIT_DEFINITIONS, type Base, type Faction, type GameState, type Unit, type UnitKind } from "./model";
 import { buildCables, cityCapacity, cityIncome, createGame, isUnitUnlocked, revealAround, revealForBot, throwTargets } from "./rules";
 import { savedGameSchema } from "./save";
 import { claimCityTerritory } from "./territory";
@@ -128,14 +128,14 @@ describe("delivery arrival", () => {
 });
 
 describe("throwing", () => {
-  it("iced coffee: 2 damage to a visible enemy within 3, no counterattack, spends the attack", () => {
+  it("iced coffee: 4 damage to a visible enemy within 3, no counterattack, spends the attack", () => {
     const { game, lorgo } = board();
     lorgo.item = "icedCoffee";
     const target = addUnit(game, "robots", "workerBot", lorgo.x + 3, lorgo.y + 1);
     addUnit(game, "robots", "workerBot", lorgo.x + 4, lorgo.y);
     expect(throwTargets(game, lorgo)).toEqual([{ x: target.x, y: target.y }]);
     const thrown = ok(game, { type: "THROW", unitId: lorgo.id, x: target.x, y: target.y });
-    expect(unit(thrown, target.id).hp).toBe(UNIT_DEFINITIONS.workerBot.maxHp - 2);
+    expect(unit(thrown, target.id).hp).toBe(UNIT_DEFINITIONS.workerBot.maxHp - COFFEE_THROW_DAMAGE);
     expect(unit(thrown, lorgo.id)).toMatchObject({ hp: UNIT_DEFINITIONS.junior.maxHp, attacked: true, moved: true });
     expect(unit(thrown, lorgo.id).item).toBeUndefined();
     expect(applyCommand(thrown, { type: "THROW", unitId: lorgo.id, x: target.x, y: target.y }).ok).toBe(false);

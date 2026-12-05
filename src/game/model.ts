@@ -42,7 +42,7 @@ export const DELIVERY_ORDER: DeliveryItem[] = ["icedCoffee", "usb", "capacityCut
 export const CITY_EFFECT_TURNS = 3;
 /** Throw range and iced-coffee damage (draft). */
 export const THROW_RANGE = 3;
-export const COFFEE_THROW_DAMAGE = 2;
+export const COFFEE_THROW_DAMAGE = 4;
 /** A rover within this distance of the recipient ruins the delivery. */
 export const ROVER_RADIUS = 2;
 /** Chatbot stun range and the Framework strike area radius (1 = a 3×3 zone). */
@@ -172,16 +172,16 @@ export type UnitDefinition = {
 };
 
 export const UNIT_DEFINITIONS: Record<UnitKind, UnitDefinition> = {
-  junior: { name: "Джуниор", emoji: "🧑‍💻", cost: 2, maxHp: 5, attack: 2, defense: 1, move: 1, range: 1, unlockTech: null },
-  middle: { name: "Мидл", emoji: "🧑‍🔧", cost: 5, maxHp: 10, attack: 3.5, defense: 2, move: 1, range: 1, unlockTech: { branch: 0, level: 2 } },
-  senior: { name: "Сеньор", emoji: "🧔‍♂️", cost: 8, maxHp: 15, attack: 4.5, defense: 3, move: 1, range: 1, unlockTech: { branch: 0, level: 3 } },
-  workerBot: { name: "Рабочий робот v1", emoji: "🤖", cost: 3, maxHp: 8, attack: 2.5, defense: 2, move: 1, range: 1, unlockTech: null },
-  workerBotV2: { name: "Рабочий робот v2", emoji: "🤖", cost: 5, maxHp: 11, attack: 3.5, defense: 2.5, move: 1, range: 1, unlockTech: { branch: 0, level: 2 } },
-  workerBotV3: { name: "Рабочий робот v3", emoji: "🤖", cost: 8, maxHp: 14, attack: 4.5, defense: 3, move: 1, range: 1, unlockTech: { branch: 0, level: 3 } },
+  junior: { name: "Джуниор", emoji: "🧑‍💻", cost: 2, maxHp: 10, attack: 6, defense: 1, move: 1, range: 1, unlockTech: null },
+  middle: { name: "Мидл", emoji: "🧑‍🔧", cost: 5, maxHp: 12, attack: 9, defense: 2, move: 1, range: 1, unlockTech: { branch: 0, level: 2 } },
+  senior: { name: "Сеньор", emoji: "🧔‍♂️", cost: 8, maxHp: 15, attack: 11, defense: 2, move: 1, range: 1, unlockTech: { branch: 0, level: 3 } },
+  workerBot: { name: "Рабочий робот v1", emoji: "🤖", cost: 3, maxHp: 10, attack: 6, defense: 1, move: 1, range: 1, unlockTech: null },
+  workerBotV2: { name: "Рабочий робот v2", emoji: "🤖", cost: 5, maxHp: 12, attack: 9, defense: 2, move: 1, range: 1, unlockTech: { branch: 0, level: 2 } },
+  workerBotV3: { name: "Рабочий робот v3", emoji: "🤖", cost: 8, maxHp: 15, attack: 11, defense: 2, move: 1, range: 1, unlockTech: { branch: 0, level: 3 } },
   virus: { name: "Вирус", emoji: "🦠", cost: 6, maxHp: 1, attack: 0, defense: 0, move: 2, range: 1, unlockTech: { branch: 1, level: 1 } },
-  rover: { name: "Ровер", emoji: "🛞", cost: 5, maxHp: 14, attack: 1, defense: 3, move: 1, range: 1, unlockTech: null },
-  chatbot: { name: "Чат-бот поддержки", emoji: "💬", cost: 6, maxHp: 6, attack: 1, defense: 1, move: 2, range: 2, unlockTech: { branch: 2, level: 1 } },
-  framework: { name: "Фреймворк", emoji: "🧩", cost: 8, maxHp: 6, attack: 3, defense: 1, move: 1, range: 3, unlockTech: { branch: 2, level: 2 } },
+  rover: { name: "Ровер", emoji: "🛞", cost: 5, maxHp: 14, attack: 2, defense: 4, move: 1, range: 1, unlockTech: null },
+  chatbot: { name: "Чат-бот поддержки", emoji: "💬", cost: 6, maxHp: 9, attack: 1, defense: 1, move: 2, range: 2, unlockTech: { branch: 2, level: 1 } },
+  framework: { name: "Фреймворк", emoji: "🧩", cost: 8, maxHp: 9, attack: 7, defense: 1, move: 1, range: 3, unlockTech: { branch: 2, level: 2 } },
 };
 
 /** Units each faction can have, in hiring-menu order. */
