@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { centreStop } from "./testing/capture";
 import { runAiTurn } from "./ai";
 import { applyCommand } from "./engine";
 import { checkInvariants } from "./invariants";
@@ -205,7 +206,7 @@ describe("throwing", () => {
     base(capturing, "r2").capture = { unitId: taker.id, faction: "lorgoshki", readyTurn: capturing.turn };
     Object.assign(taker, { moved: false, attacked: false });
     capturing.units = capturing.units.filter((entry) => entry.homeBaseId !== "r2");
-    const captured = ok(capturing, { type: "CAPTURE", baseId: "r2", unitId: taker.id });
+    const captured = ok(capturing, { type: "CAPTURE", baseId: "r2", unitId: taker.id, stop: centreStop(capturing, "r2") });
     expect(base(captured, "r2").owner).toBe("lorgoshki");
     expect(base(captured, "r2").capacityCut).toBeUndefined();
   });

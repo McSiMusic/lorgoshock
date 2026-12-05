@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { centreStop } from "./testing/capture";
 import { runAiTurn } from "./ai";
 import { applyCommand } from "./engine";
 import { playGame } from "./sim";
@@ -52,7 +53,7 @@ describe("experience", () => {
     const base = game.bases.find((entry) => entry.owner === null)!;
     Object.assign(mine, { x: base.x, y: base.y });
     base.capture = { unitId: mine.id, faction: mine.faction, readyTurn: game.turn };
-    const after = ok(game, { type: "CAPTURE", baseId: base.id, unitId: mine.id });
+    const after = ok(game, { type: "CAPTURE", baseId: base.id, unitId: mine.id, stop: centreStop(game, base) });
     expect(after.units.find((unit) => unit.id === mine.id)?.xp).toBe(1);
   });
 

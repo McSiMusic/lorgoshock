@@ -33,7 +33,7 @@ const cable = z.object({
 const base = z.object({
   id: z.string().min(1), name, ...position, owner: faction.nullable(), rank: z.number().int().min(1).max(4),
   progress: z.number().int().nonnegative(), resourceRange: z.union([z.literal(3), z.literal(5)]),
-  capture: z.object({ unitId: z.string(), faction, readyTurn: z.number().int().positive() }).optional(),
+  capture: z.object({ unitId: z.string(), faction, readyTurn: z.number().int().positive(), attempts: z.number().int().min(0).optional() }).optional(),
   captureResult: z.object({ faction, turn: z.number().int().positive() }).optional(),
   usb: cityEffect.optional(),
   capacityCut: cityEffect.optional(),

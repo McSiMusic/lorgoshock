@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { centreStop } from "./testing/capture";
 import { runAiTurn } from "./ai";
 import { applyCommand } from "./engine";
 import { checkInvariants } from "./invariants";
@@ -136,7 +137,7 @@ describe("chatbot stun", () => {
     expect(state.bases.find((entry) => entry.id === "r2")!.capture?.unitId).toBe(lorgo.id);
     state = ok(state, { type: "END_TURN" });
     state = ok(state, { type: "END_TURN" });
-    state = ok(state, { type: "CAPTURE", baseId: "r2", unitId: lorgo.id });
+    state = ok(state, { type: "CAPTURE", baseId: "r2", unitId: lorgo.id, stop: centreStop(state, "r2") });
     expect(state.bases.find((entry) => entry.id === "r2")!.owner).toBe("lorgoshki");
   });
 

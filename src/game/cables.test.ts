@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { centreStop } from "./testing/capture";
 import { runAiTurn } from "./ai";
 import { applyCommand } from "./engine";
 import { checkInvariants } from "./invariants";
@@ -106,7 +107,7 @@ describe("cables", () => {
     game.activeFaction = "robots";
     Object.assign(theirs, { x: p3.x, y: p3.y });
     p3.capture = { unitId: theirs.id, faction: "robots", readyTurn: game.turn };
-    const after = ok(game, { type: "CAPTURE", baseId: "p3", unitId: theirs.id });
+    const after = ok(game, { type: "CAPTURE", baseId: "p3", unitId: theirs.id, stop: centreStop(game, p3) });
     expect(cablesOf(after, "lorgoshki").map((entry) => entry.id)).toEqual(["lorgoshki:home-player:p2"]);
     expect(cablesOf(after, "robots")).toHaveLength(2);
     expect(incomeCut(after, after.bases.find((base) => base.id === "home-player")!)).toBe(0);

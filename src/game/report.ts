@@ -38,6 +38,7 @@ export type BalanceSummary = {
   sabotage: { incomeLost: Record<Faction, number>; infectionsPerGame: number; rebootsPerGame: number; revealedPerGame: number };
   deliveries?: { orderedPerGame: Partial<Record<DeliveryItem, number>>; failedShare: number; throwsPerGame: number };
   social?: { stunsPerGame: number; strikesPerGame: number; hitsPerStrike: number; xpLostPerGame: number; killsPerGame: number };
+  captures?: Record<Faction, { attemptsPerGame: number; successShare: number; meanAttempt: number }>;
   rejected: number;
   violations: string[];
   ms: number;
@@ -141,6 +142,12 @@ export function summarize(results: GameResult[], params: Record<string, unknown>
       xpLostPerGame: average(results.map((result) => result.social?.xpLost ?? 0)),
       killsPerGame: average(results.map((result) => result.social?.kills ?? 0)),
     },
+    captures: Object.fromEntries((["lorgoshki", "robots"] as const).map((faction) => {
+      const attempts = results.reduce((sum, result) => sum + (result.captures?.[faction].attempts ?? 0), 0);
+      const successes = results.reduce((sum, result) => sum + (result.captures?.[faction].successes ?? 0), 0);
+      const attemptSum = results.reduce((sum, result) => sum + (result.captures?.[faction].attemptSum ?? 0), 0);
+      return [faction, { attemptsPerGame: average(results.map((result) => result.captures?.[faction].attempts ?? 0)), successShare: percent(successes, attempts), meanAttempt: average([attemptSum / Math.max(1, successes)]) }];
+    })) as Record<Faction, { attemptsPerGame: number; successShare: number; meanAttempt: number }>,
     rejected: results.reduce((sum, result) => sum + result.rejected, 0),
     violations: results.flatMap((result) => result.violations),
     ms: Math.round(results.reduce((sum, result) => sum + result.ms, 0)),
@@ -231,6 +238,10 @@ export function renderMarkdown(summary: BalanceSummary, previous?: BalanceSummar
   push("", "## Social networks", "",
     `Chatbot stuns per game: ${summary.social?.stunsPerGame ?? 0}. Framework strikes per game: ${summary.social?.strikesPerGame ?? 0} `
       + `(${summary.social?.hitsPerStrike ?? 0} enemies hit per strike, ${summary.social?.killsPerGame ?? 0} kills, ${summary.social?.xpLostPerGame ?? 0} XP knocked off per game).`);
+
+  push("", "## Takeovers (\"Sell yourself\")", "",
+    ...(["lorgoshki", "robots"] as const).map((faction) => `${faction === "lorgoshki" ? "Lorgoshki" : "Robots"}: ${summary.captures?.[faction].attemptsPerGame ?? 0} attempts per game, `
+      + `${summary.captures?.[faction].successShare ?? 0}% succeed, a takeover takes ${summary.captures?.[faction].meanAttempt ?? 0} attempts on average.`));
 
   push("", "## AI strategies", "", "n/a — strategies arrive in stage 6 (see the `lorgoshock-enemy-ai` skill).");
 

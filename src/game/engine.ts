@@ -25,6 +25,10 @@ import {
   sabotagedCityAt,
   cityIncome,
   isUnitVisibleTo,
+  captureExtremes,
+  captureRoll,
+  captureZone,
+  isStopInZone,
   SECURITY_CHECK_RADIUS,
   cityCapacity,
   cityOccupancy,
@@ -74,6 +78,8 @@ export type EngineOptions = {
     delivery?(item: DeliveryItem, delivered: boolean): void;
     stun?(attacker: Unit, target: Unit): void;
     strike?(attacker: Unit, hits: number, xpLost: number, kills: number): void;
+    /** A takeover attempt: `attempt` is 1 for the first try. */
+    capture?(unit: Unit, base: Base, success: boolean, attempt: number): void;
   };
 };
 
@@ -739,10 +745,18 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
     return true;
   }
 
-  function completeCapture(base: Base, unit: Unit): boolean {
+  function completeCapture(base: Base, unit: Unit, stop?: number): boolean {
     if (base.capture?.unitId !== unit.id || base.capture.faction !== unit.faction
       || base.capture.readyTurn > game.turn || base.owner === unit.faction
       || unit.x !== base.x || unit.y !== base.y || unit.moved || unit.attacked) return false;
+    const attempt = (base.capture.attempts ?? 0) + 1;
+    const zone = captureZone(game, base);
+    const success = stop === undefined ? captureRoll(game, base) : isStopInZone(zone, stop);
+    options.observer?.capture?.(unit, base, success, attempt);
+    if (!success) {
+      failCapture(base, unit, stop === undefined ? undefined : stop < zone.start ? "low" : "high");
+      return true;
+    }
     delete base.capture;
     for (const other of game.units) {
       if (other.homeBaseId === base.id && other.faction !== unit.faction) other.homeBaseId = null;
@@ -759,6 +773,23 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
     gainExperience(unit, unit.faction === game.playerFaction || Boolean(game.tiles[base.y * game.size + base.x]?.explored));
     refreshVisibility();
     return true;
+  }
+
+  /** "Sell yourself" failed: the action is spent, the unit stays, negotiations go on and the next zone is wider. */
+  function failCapture(base: Base, unit: Unit, side?: "low" | "high"): void {
+    const extremes = captureExtremes(game, base, unit.faction);
+    base.capture!.attempts = (base.capture!.attempts ?? 0) + 1;
+    unit.moved = true;
+    unit.attacked = true;
+    if (unit.faction !== game.playerFaction && !game.tiles[base.y * game.size + base.x]?.explored) return;
+    const reason = side ? extremes[side] : undefined;
+    if (unit.faction === "robots") {
+      notify(`${unit.name.ru}: сокращение в «${base.name.ru}» отложено${reason ? ` — ${reason.ru.toLowerCase()}` : ": совет директоров вернётся к вопросу"}. Попытка — в следующий ход.`,
+        `${unit.name.en}: the layoff at ${base.name.en} is postponed${reason ? `: ${reason.en.toLowerCase()}` : "; the board will revisit it"}. Try again next turn.`);
+    } else {
+      notify(`«${base.name.ru}»: «Мы вам перезвоним»${reason ? `. ${reason.ru}` : ""}. ${unit.name.ru} попробует снова в следующий ход.`,
+        `${base.name.en}: "We'll call you back"${reason ? `. ${reason.en}` : ""}. ${unit.name.en} tries again next turn.`);
+    }
   }
 
   /** +1 experience (kills, takeovers, coffee). Units on their last grade do not collect experience. */
@@ -889,7 +920,10 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
       case "CAPTURE": {
         const base = game.bases.find((candidate) => candidate.id === command.baseId);
         const unit = actorUnit(command.unitId);
-        if (!base || !unit || !completeCapture(base, unit)) {
+        if (command.stop !== undefined && (typeof command.stop !== "number" || !Number.isFinite(command.stop) || command.stop < 0 || command.stop > 1)) {
+          throw new GameCommandError("Указатель за пределами шкалы.", "The pointer is off the scale.");
+        }
+        if (!base || !unit || !completeCapture(base, unit, command.stop)) {
           throw new GameCommandError("Захват недоступен: дождитесь следующего хода и сохраните юнита в компании.",
             "Takeover isn't ready: wait for the next turn and keep the unit in the company.");
         }

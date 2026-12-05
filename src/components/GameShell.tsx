@@ -6,12 +6,13 @@ import { DEFAULT_MAP_SIZE, DELIVERY_ITEMS, DELIVERY_ORDER, GRADE_LINE, MAP_SIZES
 import { COMBAT_DURATION, RESOURCE_DURATION, TRANSFORMATION_DURATION } from "../game/animation";
 import { LEGACY_SAVE_KEYS, SAVE_KEY, savedGameSchema } from "../game/save";
 import { TECHNOLOGIES } from "../game/technologies";
-import { canStrikeAt, strikeArea, strikePreview, strikeTargets, attackRange, bridgeAxis, cableCut, cablesAt, canAttack, canThrowAt, orderBlocker, roversNear, sabotagedCityAt, throwTargets, isDeliveryUnlocked, canHarvest, canInfect, canMoveTo, canPromote, canReboot, canSecurityCheck, cityCapacity, cityIncome, cityOccupancy, effectiveAttack, hasUnitAction, healingAmount, hireCost, incomeCut, isExplored, isUnitUnlocked, isUnitVisibleTo, nearestVirusDistance, nextGrade, securityLevel, virusWarning, xpToPromote, progressToNextRank, resourceCity as findResourceCity, resourceCost, resourceProgress } from "../game/rules";
+import { captureExtremes, captureZone, canStrikeAt, strikeArea, strikePreview, strikeTargets, attackRange, bridgeAxis, cableCut, cablesAt, canAttack, canThrowAt, orderBlocker, roversNear, sabotagedCityAt, throwTargets, isDeliveryUnlocked, canHarvest, canInfect, canMoveTo, canPromote, canReboot, canSecurityCheck, cityCapacity, cityIncome, cityOccupancy, effectiveAttack, hasUnitAction, healingAmount, hireCost, incomeCut, isExplored, isUnitUnlocked, isUnitVisibleTo, nearestVirusDistance, nextGrade, securityLevel, virusWarning, xpToPromote, progressToNextRank, resourceCity as findResourceCity, resourceCost, resourceProgress } from "../game/rules";
 import { unitPortraitPath } from "../game/unitArt";
 import { makeStore, resetState, setError, syncState, type AppDispatch, type RootState } from "../state/store";
 import MapView from "./MapView";
 import TechnologyTree from "./TechnologyTree";
 import RulesContent from "./RulesContent";
+import CaptureMinigame, { type CaptureAttempt } from "./CaptureMinigame";
 
 /** Courier item texts (nested maps do not fit TEXT's flat string record). */
 const COURIER_TEXT = {
@@ -66,8 +67,9 @@ const TEXT: Record<Language, Record<string, string>> = {
     progress: "company progress", resourceTokens: "tokens",
     acceptOffer: "ACCEPT OFFER", layoff: "LAYOFF",
     negotiations: "NEGOTIATIONS IN PROGRESS", negotiationsHint: "Stay on this company until your next turn. Then select this unit to finish the takeover.",
-    captureReady: "OFFER READY — TAKE OVER NOW", captureReadyHint: "The takeover is ready. Select this unit and use the highlighted action.",
-    captureActionSpent: "OFFER READY — UNIT ACTION SPENT", captureActionSpentHint: "This unit already moved or attacked. Finish the takeover next turn.",
+    captureZone: "zone {w}%, attempt {n}",
+    captureReady: "OFFER READY — TAKE OVER NOW", captureReadyHint: "The takeover is ready: press the bright button and stop the pointer in the green zone.",
+    captureActionSpent: "OFFER READY — UNIT ACTION SPENT", captureActionSpentHint: "This unit already acted this turn (a missed attempt counts too). Try again next turn: the zone will be wider after a miss.",
     rules: "RULES", rulesTitle: "HOW TO PLAY", rulesSubtitle: "A field guide to Lorgoshock", rulesHint: "Open the game rules",
     forest: "Forest", geese: "Geese", mountain: "Mountain", water: "Water",
     forestHuman: "Turn trees into office decor and potted ficuses.", forestRobot: "Turn trees into pulp for 500-page NDAs.",
@@ -122,6 +124,9 @@ const TEXT: Record<Language, Record<string, string>> = {
     strikeConfirm: "Tap the same tile again to strike.", strikeFog: "Nobody visible in the zone — someone may be hiding in the fog.",
     strikeTargets: "In the zone: {list}.",
     socialTitle: "Social networks",
+    captureTitle: "Sell yourself",
+    captureText: "A takeover is now a quick test: stop the pointer in the green zone. Miss, and you hear \"We'll call you back\": the unit stays, the action is spent, and next turn the zone is wider. Bigger companies have narrower zones.",
+    captureRobotText: "A layoff is now a quick test: stop the pointer in the green zone. Too few cut and the shareholders frown; too many and the lawyers call. A miss spends the action; next turn the zone is wider. Bigger companies have narrower zones.",
     socialText: "Robots have a support chatbot and a framework of the week. The chatbot stuns a unit within 2 tiles: it skips its next turn (then can't be stunned for a turn). The framework hits a 3×3 area up to 3 tiles away and knocks 1 XP off everyone hit. Both are fragile: 6 HP.",
     socialRobotText: "Your chatbot stuns an enemy within 2 tiles — no damage, it just skips a turn. Your framework strikes any tile within 3, fog included: full damage in the centre, less around it, and −1 XP to every enemy hit. Keep both out of melee: 6 HP.",
   },
@@ -151,8 +156,9 @@ const TEXT: Record<Language, Record<string, string>> = {
     progress: "прогресса компании", resourceTokens: "токенов",
     acceptOffer: "ПРИНЯТЬ ОФФЕР", layoff: "СОКРАЩЕНИЕ",
     negotiations: "ИДУТ ПЕРЕГОВОРЫ", negotiationsHint: "Останься в этой компании до следующего хода. Затем выбери юнита и заверши захват.",
-    captureReady: "ОФФЕР ГОТОВ — ЗАХВАТИТЬ", captureReadyHint: "Захват готов. Выбери этого юнита и нажми на яркую кнопку.",
-    captureActionSpent: "ОФФЕР ГОТОВ — ЮНИТ УЖЕ ДЕЙСТВОВАЛ", captureActionSpentHint: "Юнит уже переместился или атаковал. Заверши захват в следующем ходу.",
+    captureZone: "зона {w}%, попытка {n}",
+    captureReady: "ОФФЕР ГОТОВ — ЗАХВАТИТЬ", captureReadyHint: "Захват готов: нажми яркую кнопку и останови указатель в зелёной зоне.",
+    captureActionSpent: "ОФФЕР ГОТОВ — ЮНИТ УЖЕ ДЕЙСТВОВАЛ", captureActionSpentHint: "Юнит уже действовал в этот ход (промах тоже считается). Попробуй в следующий ход: после промаха зона шире.",
     rules: "ПРАВИЛА", rulesTitle: "КАК ИГРАТЬ", rulesSubtitle: "Путеводитель по Lorgoshock", rulesHint: "Открыть правила игры",
     forest: "Лес", geese: "Гуси", mountain: "Горы", water: "Вода",
     forestHuman: "Вырубить деревья для дизайна офиса и фикусов.", forestRobot: "Переработать деревья в целлюлозу для 500-страничных NDA.",
@@ -207,6 +213,9 @@ const TEXT: Record<Language, Record<string, string>> = {
     strikeConfirm: "Нажми на ту же клетку ещё раз, чтобы ударить.", strikeFog: "В зоне никого не видно — в тумане может кто-то прятаться.",
     strikeTargets: "В зоне: {list}.",
     socialTitle: "Соцсети",
+    captureTitle: "Продай себя",
+    captureText: "Захват — это теперь короткий тест: останови указатель в зелёной зоне. Промах — «Мы вам перезвоним»: юнит остаётся, действие потрачено, а в следующий ход зона шире. Чем крупнее компания, тем уже зона.",
+    captureRobotText: "Сокращение — это теперь короткий тест: останови указатель в зелёной зоне. Сократил мало — акционеры хмурятся, слишком много — звонят юристы. Промах тратит действие, в следующий ход зона шире. Чем крупнее компания, тем уже зона.",
     socialText: "У Роботов есть чат-бот поддержки и фреймворк недели. Чат-бот оглушает юнита в радиусе 2: тот пропускает следующий ход (а потом ход его нельзя оглушить). Фреймворк бьёт по зоне 3×3 на дистанции до 3 и снимает 1 опыт с каждого задетого. Оба хрупкие: 6 HP.",
     socialRobotText: "Ваш чат-бот оглушает врага в радиусе 2 — без урона, тот просто пропускает ход. Фреймворк бьёт в любую клетку в радиусе 3, даже в туман: в центре полный урон, вокруг меньше, и −1 опыт каждому задетому врагу. Держите обоих подальше от ближнего боя: 6 HP.",
   },
@@ -290,7 +299,8 @@ function GameApp() {
     setNotices((previous) => previous.filter((notice) => notice.id !== id));
   }, []);
   const [welcome, setWelcome] = useState(false);
-  const [intro, setIntro] = useState<"grades" | "cables" | "delivery" | "social" | null>(null);
+  const [intro, setIntro] = useState<"grades" | "cables" | "delivery" | "social" | "capture" | null>(null);
+  const [captureGame, setCaptureGame] = useState<CaptureAttempt | null>(null);
   const startingRef = useRef(false);
   const languageRef = useRef(language);
   languageRef.current = language;
@@ -516,6 +526,18 @@ function GameApp() {
     };
   }, [dispatch]);
 
+  /** "Accept offer" / "Layoff" opens the Sell yourself minigame; its stop is sent with the CAPTURE command. */
+  const openCapture = (baseId: string, unitId: string) => {
+    const base = game?.bases.find((entry) => entry.id === baseId);
+    const unit = game?.units.find((entry) => entry.id === unitId);
+    if (!game || !base?.capture || !unit || replayingRef.current) return;
+    setCaptureGame({
+      baseId, unitId, cityName: base.name, faction: unit.faction, attempt: (base.capture.attempts ?? 0) + 1,
+      zone: captureZone(game, base), extremes: captureExtremes(game, base, unit.faction),
+    });
+  };
+  const closeCapture = useCallback(() => setCaptureGame(null), []);
+
   const send = (command: GameCommand) => {
     if (replayingRef.current) return;
     if (!workerRef.current) {
@@ -603,11 +625,13 @@ function GameApp() {
     ? game.units.some((unit) => (unit.faction !== game.playerFaction && (unit.kind === "chatbot" || unit.kind === "framework") && isUnitVisibleTo(game, game.playerFaction, unit))
       || (unit.faction === game.playerFaction && unit.stun))
     : game.units.some((unit) => unit.faction === game.playerFaction && (unit.kind === "chatbot" || unit.kind === "framework"))));
-  const pendingIntro = firstExperience ? "grades" : firstCable ? "cables" : firstDelivery ? "delivery" : firstSocial ? "social" : null;
+  // Sell yourself: the first ripe takeover of the player.
+  const firstCapture = Boolean(game && game.bases.some((base) => base.capture?.faction === game.playerFaction && base.capture.readyTurn <= game.turn));
+  const pendingIntro = firstExperience ? "grades" : firstCable ? "cables" : firstDelivery ? "delivery" : firstSocial ? "social" : firstCapture ? "capture" : null;
   useEffect(() => {
     if (!pendingIntro || welcome || intro) return;
-    for (const key of ["grades", "cables", "delivery", "social"] as const) {
-      if ((key === "grades" && !firstExperience) || (key === "cables" && !firstCable) || (key === "delivery" && !firstDelivery) || (key === "social" && !firstSocial)) continue;
+    for (const key of ["grades", "cables", "delivery", "social", "capture"] as const) {
+      if ((key === "grades" && !firstExperience) || (key === "cables" && !firstCable) || (key === "delivery" && !firstDelivery) || (key === "social" && !firstSocial) || (key === "capture" && !firstCapture)) continue;
       try {
         const seen: unknown = JSON.parse(window.localStorage.getItem(INTROS_KEY) ?? "[]");
         const list = Array.isArray(seen) ? seen.filter((entry): entry is string => typeof entry === "string") : [];
@@ -619,7 +643,7 @@ function GameApp() {
       setIntro(key);
       return;
     }
-  }, [pendingIntro, firstExperience, firstCable, firstDelivery, firstSocial, welcome, intro]);
+  }, [pendingIntro, firstExperience, firstCable, firstDelivery, firstSocial, firstCapture, welcome, intro]);
   // A new selection closes the order card and leaves throw targeting.
   useEffect(() => { setOrderOpen(false); setThrowMode(false); setStrikeMode(false); setPendingStrike(null); }, [selectedId]);
   const courierUnit = game && selectedUnit && game.playerFaction === "lorgoshki" && selectedUnit.faction === game.playerFaction && selectedUnit.kind !== "virus" ? selectedUnit : undefined;
@@ -860,9 +884,11 @@ function GameApp() {
             <span>DEBUG · {text.revealMap}</span>
             <input type="checkbox" role="switch" checked={revealMap} onChange={(event) => setRevealMap(event.target.checked)} aria-label={text.revealMapHint} />
           </label>
-          <MapView game={game} selected={selectedUnit ? { x: selectedUnit.x, y: selectedUnit.y } : selectedPosition} selectedUnitId={selectedId} selectedCityId={resourceCity?.id ?? (!selectedUnit && inspectedBase?.owner === game.botFaction ? inspectedBase.id : null)} language={language} revealMap={revealMap} combatEvents={combatEvents} resourceEvents={resourceEvents} incomeEvents={incomeEvents} movementEvents={movementEvents} courierEvents={courierEvents} overlay={mapOverlay} focusTarget={focusTarget} onFocusArrived={focusArrived} onIncomeArrived={incomeArrived} onResourceArrived={resourceArrived} onAnimationsFinished={animationsFinished} onTileClick={selectTile} onSelectCoffee={(unitId) => { setSelectedCoffeeId(unitId); setSelectedId(null); setSelectedPosition(null); setSelectedCityId(null); setSelectedResource(null); setPanel(null); }} onCapture={(baseId, unitId) => send({ type: "CAPTURE", baseId, unitId })} onCollectCoins={(unitId) => send({ type: "COLLECT_COINS", unitId })} onPromote={(unitId) => send({ type: "PROMOTE", unitId })} onUnitAction={(unitId, action) => send({ type: action, unitId })} />
+          <MapView game={game} selected={selectedUnit ? { x: selectedUnit.x, y: selectedUnit.y } : selectedPosition} selectedUnitId={selectedId} selectedCityId={resourceCity?.id ?? (!selectedUnit && inspectedBase?.owner === game.botFaction ? inspectedBase.id : null)} language={language} revealMap={revealMap} combatEvents={combatEvents} resourceEvents={resourceEvents} incomeEvents={incomeEvents} movementEvents={movementEvents} courierEvents={courierEvents} overlay={mapOverlay} focusTarget={focusTarget} onFocusArrived={focusArrived} onIncomeArrived={incomeArrived} onResourceArrived={resourceArrived} onAnimationsFinished={animationsFinished} onTileClick={selectTile} onSelectCoffee={(unitId) => { setSelectedCoffeeId(unitId); setSelectedId(null); setSelectedPosition(null); setSelectedCityId(null); setSelectedResource(null); setPanel(null); }} onCapture={openCapture} onCollectCoins={(unitId) => send({ type: "COLLECT_COINS", unitId })} onPromote={(unitId) => send({ type: "PROMOTE", unitId })} onUnitAction={(unitId, action) => send({ type: action, unitId })} />
           <div className="map-legend"><span><i className="legend-human" />{text.yourTeam}</span><span><i className="legend-enemy" />{text.rival}</span><span><i className="legend-neutral" />{text.neutral}</span><span><i className="legend-fog" />{text.fog}</span></div>
           <div className="map-tip">{text.tip}</div>
+          {/* Context cards stack in one column above the action bar, so two at once never cover each other. */}
+          <div className="context-stack">
           {resourceCity && <div className="context-actions" aria-label={text.train}>
             <div className="context-title">{resourceCity.name[language]} · {text.level} {resourceCity.rank} · {cityUnitCount}/{cityCapacity(resourceCity)} · {text.progress}: {resourceCity.rank < 4 ? `${resourceCity.progress}/${progressToNextRank(resourceCity.rank)}` : "MAX"}
               {cityRecruitLimitReached && <span> · {text.cityFull}</span>}
@@ -909,11 +935,11 @@ function GameApp() {
             <p>{text.negotiationsHint}</p>
           </div>}
           {selectedCapture && selectedUnit && <div className="context-actions capture-status capture-status-ready" role="status">
-            <div className="context-title">{selectedUnit.moved || selectedUnit.attacked ? text.captureActionSpent : text.captureReady}</div>
+            <div className="context-title">{selectedUnit.moved || selectedUnit.attacked ? text.captureActionSpent : text.captureReady} · {text.captureZone.replace("{w}", String(Math.round(captureZone(game, selectedCapture).width * 100))).replace("{n}", String((selectedCapture.capture?.attempts ?? 0) + 1))}</div>
             <p>{selectedUnit.moved || selectedUnit.attacked ? text.captureActionSpentHint : text.captureReadyHint}</p>
             <div className="context-options"><button type="button" className={`context-option capture-action${selectedUnit.moved || selectedUnit.attacked ? "" : " ready"}${game.playerFaction === "robots" ? " robot-action" : ""}`}
               disabled={selectedUnit.moved || selectedUnit.attacked}
-              onClick={() => send({ type: "CAPTURE", baseId: selectedCapture.id, unitId: selectedUnit.id })}>
+              onClick={() => openCapture(selectedCapture.id, selectedUnit.id)}>
               <span className="capture-action-icon" aria-hidden="true">{game.playerFaction === "robots" ? "−" : "✓"}</span>
               <strong>{game.playerFaction === "robots" ? text.layoff : text.acceptOffer}</strong>
               <span className="capture-action-arrow" aria-hidden="true">↗</span>
@@ -1023,6 +1049,7 @@ function GameApp() {
               {inspectedBase.capture && <div className="capture-inspection">{inspectedBase.capture.readyTurn <= game.turn ? text.captureReadyHint : text.negotiationsHint}</div>}</>}
             {!inspectedBase && inspectedTile.poi && !inspectedTile.poiClaimed && <><div className="context-title">{inspectedTile.poi === "treasury" ? text.treasureTitle : text.coffeeTitle}</div><div className="context-title">{inspectedTile.poi === "treasury" ? text.treasureDetail : text.coffeeDetail}</div></>}
           </div>}
+          </div>
           <div className="action-bar">
             <div className="selection-summary">
               {resourceCity ? <span className="action-hint">{text.cityResources}</span>
@@ -1059,8 +1086,11 @@ function GameApp() {
         </section>
       </div>}
       {welcome && game.status === "running" && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="welcome-title"><h2 id="welcome-title">{text.welcomeTitle}</h2><p>{text.welcomeText}</p><button className="launch-button" type="button" onClick={() => setWelcome(false)}>{text.close} <span>↗</span></button></section></div>}
-      {intro && !welcome && game.status === "running" && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="intro-title"><h2 id="intro-title">{intro === "cables" ? text.cablesTitle : intro === "delivery" ? text.deliveryTitle : intro === "social" ? text.socialTitle : text.introTitle}</h2><p>{intro === "cables" ? (game.playerFaction === "robots" ? text.cablesRobotText : text.cablesText) : intro === "delivery" ? (game.playerFaction === "robots" ? text.deliveryRobotText : text.deliveryText) : intro === "social" ? (game.playerFaction === "robots" ? text.socialRobotText : text.socialText) : game.playerFaction === "robots" ? text.introRobotText : text.introText}</p><button className="launch-button" type="button" onClick={() => setIntro(null)}>{text.gotIt} <span>↗</span></button></section></div>}
+      {intro && !welcome && game.status === "running" && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="intro-title"><h2 id="intro-title">{intro === "cables" ? text.cablesTitle : intro === "delivery" ? text.deliveryTitle : intro === "social" ? text.socialTitle : intro === "capture" ? text.captureTitle : text.introTitle}</h2><p>{intro === "cables" ? (game.playerFaction === "robots" ? text.cablesRobotText : text.cablesText) : intro === "delivery" ? (game.playerFaction === "robots" ? text.deliveryRobotText : text.deliveryText) : intro === "social" ? (game.playerFaction === "robots" ? text.socialRobotText : text.socialText) : intro === "capture" ? (game.playerFaction === "robots" ? text.captureRobotText : text.captureText) : game.playerFaction === "robots" ? text.introRobotText : text.introText}</p><button className="launch-button" type="button" onClick={() => setIntro(null)}>{text.gotIt} <span>↗</span></button></section></div>}
       {game.status !== "running" && !resultPending && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title"><div className="coffee-cup">{game.status === "won" ? "🏆" : "🤖"}</div><div className="eyebrow">{game.status === "won" ? text.statusWin : text.statusLost}</div><h2 id="result-title">{game.status === "won" ? text.won : text.lost}</h2><button className="launch-button" type="button" onClick={clearGame}>{text.next} <span>↗</span></button></section></div>}
+      {captureGame && <CaptureMinigame attempt={captureGame} language={language}
+        onStop={(stop) => send({ type: "CAPTURE", baseId: captureGame.baseId, unitId: captureGame.unitId, stop })}
+        onClose={closeCapture} />}
       {error && <div className="error-toast" role="alert">{error}<button type="button" onClick={() => dispatch(setError(null))}>✕</button></div>}
       {replaying && <div className="ai-playback-block" role="status" aria-label={text.opponentTurn} />}
       <footer className="game-footer"><span>{neutralBases} {text.neutralCity.toUpperCase()} · {enemyBases} {text.opponent}</span></footer>

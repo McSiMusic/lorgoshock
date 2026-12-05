@@ -29,6 +29,8 @@ export type GameResult = {
   deliveries: { ordered: Partial<Record<DeliveryItem, number>>; delivered: number; failed: number };
   /** Social networks: chatbot stuns, framework strikes, enemies hit, XP knocked off and kills by strikes. */
   social: { stuns: number; strikes: number; hits: number; xpLost: number; kills: number };
+  /** "Sell yourself" takeover attempts per faction: tries, successes and the sum of the attempt numbers that succeeded. */
+  captures: Record<Faction, { attempts: number; successes: number; attemptSum: number }>;
   rejected: number;
   violations: string[];
   replay?: Replay;
@@ -74,6 +76,7 @@ export function playGame(options: GameOptions): GameResult {
     sabotage: { incomeLost: { lorgoshki: 0, robots: 0 }, income: { lorgoshki: 0, robots: 0 }, virusesRevealed: 0 },
     deliveries: { ordered: {}, delivered: 0, failed: 0 },
     social: { stuns: 0, strikes: 0, hits: 0, xpLost: 0, kills: 0 },
+    captures: { lorgoshki: { attempts: 0, successes: 0, attemptSum: 0 }, robots: { attempts: 0, successes: 0, attemptSum: 0 } },
   };
   const commands: PlayCommand[] = [];
   const base = createSession(state, {
@@ -81,6 +84,14 @@ export function playGame(options: GameOptions): GameResult {
       combat(attacker, _defender, dealt, _counter, lethal) {
         result.damageByKind[attacker.kind] = (result.damageByKind[attacker.kind] ?? 0) + dealt;
         if (lethal) result.killsByKind[attacker.kind] = (result.killsByKind[attacker.kind] ?? 0) + 1;
+      },
+      capture(unit, _base, success, attempt) {
+        const entry = result.captures[unit.faction];
+        entry.attempts += 1;
+        if (success) {
+          entry.successes += 1;
+          entry.attemptSum += attempt;
+        }
       },
       stun() {
         result.social.stuns += 1;

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { UNIT_DEFINITIONS, type BotAction, type CombatEvent, type GameCommand, type GameState, type IncomeEvent, type MovementEvent, type ResourceEvent } from "./model";
 import { movementRange, revealAround } from "./rules";
 import { savedGameSchema } from "./save";
+import { centreStop } from "./testing/capture";
 import { claimCityTerritory } from "./territory";
 
 type WorkerMessage = { type: string; state?: GameState; message?: string; combatEvents?: CombatEvent[]; resourceEvents?: ResourceEvent[]; incomeEvents?: IncomeEvent[]; movementEvents?: MovementEvent[]; events?: Array<{ en: string; ru: string }>; botActions?: BotAction[] };
@@ -91,7 +92,7 @@ describe("game worker commands", () => {
     const unit = game.units[0];
     Object.assign(unit, { x: neutral.x, y: neutral.y, moved: false, attacked: false });
     neutral.capture = { unitId: unit.id, faction: game.playerFaction, readyTurn: game.turn };
-    expect(worker.send({ type: "CAPTURE", baseId: neutral.id, unitId: unit.id }).type).toBe("STATE");
+    expect(worker.send({ type: "CAPTURE", baseId: neutral.id, unitId: unit.id, stop: centreStop(game, neutral) }).type).toBe("STATE");
     expect(game.tiles.filter((tile) => tile.territoryBaseId === neutral.id)).toHaveLength(6);
     expect(game.tiles[5 * game.size + 7].territoryBaseId).toBe(first.id);
 
@@ -173,7 +174,7 @@ describe("game worker commands", () => {
     Object.assign(unit, { x: base.x, y: base.y });
     Object.assign(enemy, { x: 0, y: 0 });
     base.capture = { unitId: unit.id, faction, readyTurn: game.turn };
-    expect(worker.send({ type: "CAPTURE", baseId: base.id, unitId: unit.id }).type).toBe("STATE");
+    expect(worker.send({ type: "CAPTURE", baseId: base.id, unitId: unit.id, stop: centreStop(game, base) }).type).toBe("STATE");
     expect(game.status).toBe("won");
     expect(game.bases.some((city) => city.owner === null)).toBe(true);
     expect(game.units).toContain(enemy);
@@ -186,7 +187,7 @@ describe("game worker commands", () => {
     const unit = game.units[0];
     Object.assign(unit, { x: base.x, y: base.y });
     base.capture = { unitId: unit.id, faction: unit.faction, readyTurn: game.turn };
-    worker.send({ type: "CAPTURE", baseId: base.id, unitId: unit.id });
+    worker.send({ type: "CAPTURE", baseId: base.id, unitId: unit.id, stop: centreStop(game, base) });
     expect(game.status).toBe("running");
   });
 
@@ -703,7 +704,7 @@ describe("game worker commands", () => {
     Object.assign(unit, { x: base.x, y: base.y });
     base.capture = { unitId: unit.id, faction: unit.faction, readyTurn: game.turn };
     const before = game.tokens.lorgoshki;
-    expect(worker.send({ type: "CAPTURE", baseId: base.id, unitId: unit.id }).type).toBe("STATE");
+    expect(worker.send({ type: "CAPTURE", baseId: base.id, unitId: unit.id, stop: centreStop(game, base) }).type).toBe("STATE");
     expect(base.rank).toBe(2);
     expect(game.tokens.lorgoshki).toBe(before);
     unit.x += 1;
@@ -743,7 +744,7 @@ describe("game worker commands", () => {
     expect(worker.send({ type: "CAPTURE", baseId: base.id, unitId: unit.id }).type).toBe("ERROR");
     expect(worker.send({ type: "END_TURN" }).type).toBe("STATE");
     expect(base.owner).toBe(previousOwner);
-    const offer = worker.send({ type: "CAPTURE", baseId: base.id, unitId: unit.id });
+    const offer = worker.send({ type: "CAPTURE", baseId: base.id, unitId: unit.id, stop: centreStop(game, base) });
     expect(offer.type).toBe("STATE");
     expect(offer.events?.some((event) => event.en.includes(faction === "robots" ? "layoff" : "received an offer"))).toBe(true);
     expect(base.owner).toBe(faction);
@@ -796,7 +797,7 @@ describe("game worker commands", () => {
     expect(worker.send({ type: "CAPTURE", baseId: base.id, unitId: unit.id }).type).toBe("ERROR");
     expect(base.owner).toBeNull();
     unit.moved = false;
-    expect(worker.send({ type: "CAPTURE", baseId: base.id, unitId: unit.id }).type).toBe("STATE");
+    expect(worker.send({ type: "CAPTURE", baseId: base.id, unitId: unit.id, stop: centreStop(game, base) }).type).toBe("STATE");
     expect(worker.send({ type: "MOVE", unitId: unit.id, x: base.x - 1, y: base.y }).type).toBe("ERROR");
   });
 

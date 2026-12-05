@@ -74,6 +74,8 @@ export function checkInvariants(state: GameState, options: InvariantOptions = {}
       const capturer = state.units.find((unit) => unit.id === base.capture?.unitId);
       if (!capturer || capturer.faction !== base.capture.faction || capturer.x !== base.x || capturer.y !== base.y) fail(`${base.id} capture refers to an absent unit`);
       if (base.capture.faction === base.owner) fail(`${base.id} is being captured by its owner`);
+      const attempts = base.capture.attempts;
+      if (attempts !== undefined && (!Number.isInteger(attempts) || attempts < 0)) fail(`${base.id} capture attempts ${attempts}`);
     }
   }
 

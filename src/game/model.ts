@@ -12,7 +12,8 @@ export type Base = {
   rank: number;
   progress: number;
   resourceRange: 3 | 5;
-  capture?: { unitId: string; faction: Faction; readyTurn: number };
+  /** A takeover in progress; `attempts` counts failed attempts of the "Sell yourself" minigame (each widens the zone). */
+  capture?: { unitId: string; faction: Faction; readyTurn: number; attempts?: number };
   captureResult?: { faction: Faction; turn: number };
   /** Infected USB stick (Delivery 1): income −50% for `turnsLeft` more turns of the owner. */
   usb?: CityEffect;
@@ -47,6 +48,10 @@ export const ROVER_RADIUS = 2;
 /** Chatbot stun range and the Framework strike area radius (1 = a 3×3 zone). */
 export const STUN_RANGE = 2;
 export const FRAMEWORK_AREA = 1;
+/** "Sell yourself" takeover minigame: green zone width by company level (1–4), bonus per failed attempt, cap. */
+export const CAPTURE_ZONE_BY_RANK = [0.4, 0.3, 0.22, 0.16] as const;
+export const CAPTURE_ZONE_STEP = 0.08;
+export const CAPTURE_ZONE_MAX = 0.9;
 
 export type Unit = Identity & {
   id: string;
@@ -219,7 +224,8 @@ export type GameCommand =
   | { type: "MOVE"; x: number; y: number; unitId: string }
   | { type: "ATTACK"; x: number; y: number; unitId: string }
   | { type: "HEAL"; unitId: string }
-  | { type: "CAPTURE"; baseId: string; unitId: string }
+  /** `stop` (0..1): where the player stopped the minigame pointer. Without it the outcome is a seeded roll (AI, simulator). */
+  | { type: "CAPTURE"; baseId: string; unitId: string; stop?: number }
   | { type: "HARVEST"; x: number; y: number; baseId: string; reward?: "progress" | "tokens" }
   | { type: "BUILD_BRIDGE"; x: number; y: number; baseId: string }
   | { type: "RESOURCE_ARRIVED"; id: number }

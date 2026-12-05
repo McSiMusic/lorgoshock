@@ -1,4 +1,7 @@
 import {
+  CAPTURE_ZONE_BY_RANK,
+  CAPTURE_ZONE_MAX,
+  CAPTURE_ZONE_STEP,
   DELIVERY_ITEMS,
   FRAMEWORK_AREA,
   GRADE_LINE,
@@ -18,7 +21,7 @@ import {
   type Unit,
   type UnitKind,
 } from "./model";
-import { makeCityName, makeIdentity } from "./names";
+import { hash, makeCityName, makeIdentity } from "./names";
 import { IMPLEMENTED_TECHNOLOGY_LEVELS, SECURITY_BRANCH, STARLINKEDIN_BRANCH } from "./technologies";
 import { claimCityTerritory } from "./territory";
 
@@ -191,6 +194,72 @@ export function strikeHits(state: GameState, attacker: Unit, at: { x: number; y:
 /** What the attacker's side can expect from a strike (visible enemies only: no peeking into the fog). */
 export function strikePreview(state: GameState, attacker: Unit, at: { x: number; y: number }): StrikeHit[] {
   return strikeHits(state, attacker, at, true);
+}
+
+type Localized = { ru: string; en: string };
+
+/** "Sell yourself": green zone width for the next attempt (company level, +8% per failed attempt, capped). */
+export function captureZoneWidth(base: Pick<Base, "rank" | "capture">): number {
+  const level = Math.min(4, Math.max(1, base.rank));
+  const width = CAPTURE_ZONE_BY_RANK[level - 1] + CAPTURE_ZONE_STEP * (base.capture?.attempts ?? 0);
+  return Math.round(Math.min(CAPTURE_ZONE_MAX, width) * 1000) / 1000;
+}
+
+/** Where the green zone sits on the 0..1 scale for this attempt: seeded by game, company, turn and attempt. */
+export function captureZone(state: Pick<GameState, "seed" | "turn">, base: Pick<Base, "id" | "rank" | "capture">): { start: number; width: number } {
+  const width = captureZoneWidth(base);
+  const slot = hash(`${state.seed}:capture-zone:${base.id}:${state.turn}:${base.capture?.attempts ?? 0}`) % 1000;
+  return { start: Math.round((1 - width) * slot) / 1000, width };
+}
+
+export function isStopInZone(zone: { start: number; width: number }, stop: number): boolean {
+  return stop >= zone.start && stop <= zone.start + zone.width;
+}
+
+/**
+ * The AI does not play the minigame: its chance is how often a typical player hits a zone this wide
+ * (timing error ~12% of the scale). A table with linear interpolation keeps it deterministic in every browser.
+ */
+const CAPTURE_CHANCE_POINTS: Array<[number, number]> = [[0, 0], [0.16, 0.49], [0.22, 0.63], [0.3, 0.78], [0.4, 0.9], [0.48, 0.95], [0.56, 0.97], [1, 0.97]];
+
+export function captureChance(width: number): number {
+  const w = Math.min(1, Math.max(0, width));
+  for (let index = 1; index < CAPTURE_CHANCE_POINTS.length; index++) {
+    const [x1, y1] = CAPTURE_CHANCE_POINTS[index];
+    if (w <= x1) {
+      const [x0, y0] = CAPTURE_CHANCE_POINTS[index - 1];
+      return y0 + ((y1 - y0) * (w - x0)) / (x1 - x0);
+    }
+  }
+  return CAPTURE_CHANCE_POINTS[CAPTURE_CHANCE_POINTS.length - 1][1];
+}
+
+/** The seeded outcome of an attempt without a player's stop (AI, simulator, scripted replays). */
+export function captureRoll(state: Pick<GameState, "seed" | "turn">, base: Pick<Base, "id" | "rank" | "capture">): boolean {
+  return seededRandom(`${state.seed}:capture:${base.id}:${state.turn}:${base.capture?.attempts ?? 0}`)() < captureChance(captureZoneWidth(base));
+}
+
+const CAPTURE_EXTREMES: Record<Faction, Array<{ low: Localized; high: Localized }>> = {
+  lorgoshki: [
+    { low: { ru: "Пассивный, ноль проактивности", en: "Passive, zero proactivity" }, high: { ru: "Гиперактивный, всех бесишь", en: "Hyperactive, annoying everyone" } },
+    { low: { ru: "Камера выключена весь созвон", en: "Camera off the whole call" }, high: { ru: "Прислал резюме на 9 страниц", en: "Sent a 9-page CV" } },
+    { low: { ru: "«Ну, я не знаю, как пойдёт»", en: "\"Well, I'll see how it goes\"" }, high: { ru: "Спросил про опцион до «здравствуйте»", en: "Asked about equity before \"hello\"" } },
+    { low: { ru: "Забыл, куда откликался", en: "Forgot which job it was" }, high: { ru: "Написал CEO в три личных мессенджера", en: "DMed the CEO on three apps" } },
+    { low: { ru: "Слабые стороны: нет", en: "Weaknesses: none" }, high: { ru: "Слабые стороны: перфекционизм ×7", en: "Weaknesses: perfectionism ×7" } },
+  ],
+  robots: [
+    { low: { ru: "Сократил мало — акционеры недовольны", en: "Cut too few: shareholders unhappy" }, high: { ru: "Сократил всех — скандал и суды", en: "Cut everyone: scandal and lawsuits" } },
+    { low: { ru: "Оптимизация не замечена рынком", en: "The market missed the optimization" }, high: { ru: "Уволен отдел, который увольнял", en: "Laid off the layoff department" } },
+    { low: { ru: "Квартальный отчёт скучный", en: "The quarterly report is boring" }, high: { ru: "Офис выключил свет сам", en: "The office turned its own lights off" } },
+    { low: { ru: "KPI выполнен на 3%", en: "KPI met at 3%" }, high: { ru: "KPI выполнен на 300%, KPI уволен", en: "KPI met at 300%, KPI laid off" } },
+    { low: { ru: "Пресс-релиз без слова «эффективность»", en: "Press release without \"efficiency\"" }, high: { ru: "Пресс-релиз читают юристы", en: "Lawyers are reading the press release" } },
+  ],
+};
+
+/** Labels for the two ends of the scale this attempt (seeded, so the engine log and the dialog agree). */
+export function captureExtremes(state: Pick<GameState, "seed" | "turn">, base: Pick<Base, "id" | "capture">, faction: Faction): { low: Localized; high: Localized } {
+  const pool = CAPTURE_EXTREMES[faction];
+  return pool[hash(`${state.seed}:capture-ends:${base.id}:${state.turn}:${base.capture?.attempts ?? 0}`) % pool.length];
 }
 
 export function canHarvestWithinCity(base: Base, tile: { x: number; y: number }): boolean {
