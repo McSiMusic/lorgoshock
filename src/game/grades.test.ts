@@ -181,6 +181,8 @@ describe("AI and grades", () => {
     const game = createGame("ai-research", 16, playerFaction);
     game.activeFaction = botFaction;
     game.tokens[botFaction] = 40;
+    // Onslaught hires the best grade (Expansion would take cheap v1 for captures).
+    game.ai = { [botFaction]: { strategy: "onslaught", since: game.turn, threatTurns: 0, calmTurns: 0, switches: 0 } };
     game.tech[botFaction][0] = 1;
     // The research ladder takes the lowest level first: level the other branches (delivery, security / StarLinkedIn, social) too.
     game.tech[botFaction][1] = 1;

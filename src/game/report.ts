@@ -1,4 +1,4 @@
-import { DELIVERY_ORDER, GRADE_LINE, UNIT_BY_TIER, UNIT_DEFINITIONS, type DeliveryItem, type Faction, type UnitKind } from "./model";
+import { AI_STRATEGIES, DELIVERY_ORDER, GRADE_LINE, UNIT_BY_TIER, UNIT_DEFINITIONS, type DeliveryItem, type Faction, type UnitKind } from "./model";
 import { availableTechnologyLevels } from "./rules";
 import { SNAPSHOT_TURNS, type GameResult } from "./sim";
 
@@ -39,6 +39,8 @@ export type BalanceSummary = {
   deliveries?: { orderedPerGame: Partial<Record<DeliveryItem, number>>; failedShare: number; throwsPerGame: number };
   social?: { stunsPerGame: number; strikesPerGame: number; hitsPerStrike: number; xpLostPerGame: number; killsPerGame: number };
   captures?: Record<Faction, { attemptsPerGame: number; successShare: number; meanAttempt: number }>;
+  /** Per side and strategy: % of games opened with it, the winrate of those games, % of AI turns spent in it. */
+  strategies?: Record<Faction, { byStrategy: Record<string, { start: number; startWinrate: number; turns: number }>; switchesPerGame: number; defenseEntriesPerGame: number; bridgesPerGame: number }>;
   rejected: number;
   violations: string[];
   ms: number;
@@ -148,6 +150,25 @@ export function summarize(results: GameResult[], params: Record<string, unknown>
       const attemptSum = results.reduce((sum, result) => sum + (result.captures?.[faction].attemptSum ?? 0), 0);
       return [faction, { attemptsPerGame: average(results.map((result) => result.captures?.[faction].attempts ?? 0)), successShare: percent(successes, attempts), meanAttempt: average([attemptSum / Math.max(1, successes)]) }];
     })) as Record<Faction, { attemptsPerGame: number; successShare: number; meanAttempt: number }>,
+    strategies: Object.fromEntries(FACTIONS.map((faction) => {
+      const tracks = results.map((result) => result.strategies?.[faction]).filter((track) => track !== undefined);
+      const allTurns = tracks.reduce((sum, track) => sum + Object.values(track.turns).reduce((a, b) => a + (b ?? 0), 0), 0);
+      const byStrategy = Object.fromEntries(AI_STRATEGIES[faction].map((strategy) => {
+        const opened = results.filter((result) => result.strategies?.[faction].start === strategy);
+        const turns = tracks.reduce((sum, track) => sum + (track.turns[strategy] ?? 0), 0);
+        return [strategy, {
+          start: percent(opened.length, results.length),
+          startWinrate: percent(opened.filter((result) => result.winner === faction).length, opened.length),
+          turns: percent(turns, allTurns),
+        }];
+      }));
+      return [faction, {
+        byStrategy,
+        switchesPerGame: average(tracks.map((track) => track.switches)),
+        defenseEntriesPerGame: average(tracks.map((track) => track.defenseEntries)),
+        bridgesPerGame: average(results.map((result) => result.actions[faction].BUILD_BRIDGE ?? 0)),
+      }];
+    })) as NonNullable<BalanceSummary["strategies"]>,
     rejected: results.reduce((sum, result) => sum + result.rejected, 0),
     violations: results.flatMap((result) => result.violations),
     ms: Math.round(results.reduce((sum, result) => sum + result.ms, 0)),
@@ -243,7 +264,17 @@ export function renderMarkdown(summary: BalanceSummary, previous?: BalanceSummar
     ...(["lorgoshki", "robots"] as const).map((faction) => `${faction === "lorgoshki" ? "Lorgoshki" : "Robots"}: ${summary.captures?.[faction].attemptsPerGame ?? 0} attempts per game, `
       + `${summary.captures?.[faction].successShare ?? 0}% succeed, a takeover takes ${summary.captures?.[faction].meanAttempt ?? 0} attempts on average.`));
 
-  push("", "## AI strategies", "", "n/a — strategies arrive in stage 6 (see the `lorgoshock-enemy-ai` skill).");
+  push("", "## AI strategies", "", "Opening = the strategy chosen on the first turn (seeded); its winrate counts only the games it opened. Time = share of the side's AI turns spent in it.", "",
+    "| Faction | Strategy | Opened in % of games | Winrate when opened | Time in it |", "|---|---|---:|---:|---:|");
+  for (const faction of FACTIONS) {
+    const entry = summary.strategies?.[faction];
+    for (const strategy of AI_STRATEGIES[faction]) {
+      const row = entry?.byStrategy[strategy];
+      push(`| ${faction} | ${strategy} | ${row?.start ?? 0}% | ${row?.start ? `${row.startWinrate}%` : "—"} | ${row?.turns ?? 0}% |`);
+    }
+  }
+  push("", ...FACTIONS.map((faction) => `${faction === "lorgoshki" ? "Lorgoshki" : "Robots"}: ${summary.strategies?.[faction].switchesPerGame ?? 0} switches per game, `
+    + `${summary.strategies?.[faction].defenseEntriesPerGame ?? 0} entries into Defense, ${summary.strategies?.[faction].bridgesPerGame ?? 0} bridges built.`));
 
   push("", "## Thresholds", "", "| Check | Value | |", "|---|---:|---|");
   for (const check of summary.thresholds) push(`| ${check.check} | ${check.value} | ${check.pass ? "✅" : "❌"} |`);

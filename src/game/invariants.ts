@@ -1,4 +1,4 @@
-import { CITY_EFFECT_TURNS, UNIT_BY_TIER, UNIT_DEFINITIONS, type Faction, type GameState } from "./model";
+import { AI_STRATEGIES, CITY_EFFECT_TURNS, UNIT_BY_TIER, UNIT_DEFINITIONS, type Faction, type GameState } from "./model";
 import { buildCables, cityCapacity, isDeliveryUnlocked, cityOccupancy, gridDistance, progressToNextRank, xpToPromote } from "./rules";
 import { savedGameSchema } from "./save";
 import { stateHash } from "./testing/hash";
@@ -56,6 +56,10 @@ export function checkInvariants(state: GameState, options: InvariantOptions = {}
   }
 
   const baseIds = new Set<string>();
+  for (const side of ["lorgoshki", "robots"] as const) {
+    const memory = state.ai?.[side];
+    if (memory && !(AI_STRATEGIES[side] as readonly string[]).includes(memory.strategy)) fail(`AI ${side} has a foreign strategy ${memory.strategy}`);
+  }
   for (const base of state.bases) {
     if (baseIds.has(base.id)) fail(`duplicate base id ${base.id}`);
     baseIds.add(base.id);

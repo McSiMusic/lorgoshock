@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { UNIT_BY_TIER, UNIT_DEFINITIONS, type GameState } from "./model";
+import { AI_STRATEGIES, UNIT_BY_TIER, UNIT_DEFINITIONS, type GameState } from "./model";
 import { revealForBot } from "./rules";
 import { claimCityTerritory } from "./territory";
 
@@ -48,6 +48,15 @@ const tile = z.object({
 const tech = z.tuple([z.number().int().min(0).max(3), z.number().int().min(0).max(3), z.number().int().min(0).max(3)]);
 const tokenPair = z.object({ lorgoshki: z.number().nonnegative(), robots: z.number().nonnegative() });
 
+/** AI memory of one faction: its strategy must be one of that faction's. */
+const aiMemory = (side: keyof typeof AI_STRATEGIES) => z.object({
+  strategy: z.enum(AI_STRATEGIES[side]),
+  since: z.number().int().min(0),
+  threatTurns: z.number().int().min(0),
+  calmTurns: z.number().int().min(0),
+  switches: z.number().int().min(0),
+});
+
 export const savedGameSchema: z.ZodType<GameState> = z.object({
   seed: z.string(), size: z.union([z.literal(8), z.literal(16), z.literal(24), z.literal(32)]),
   playerFaction: faction, botFaction: faction, turn: z.number().int().positive(), activeFaction: faction,
@@ -63,6 +72,7 @@ export const savedGameSchema: z.ZodType<GameState> = z.object({
   nextDeliveryId: z.number().int().positive(),
   pendingProgress: z.array(z.object({ id: z.number().int().positive(), ...position, baseId: z.string(), faction, cost: z.number().int().nonnegative(), progress: z.number().int().positive() })).optional(),
   botExplored: z.string().regex(/^[01]*$/).optional(),
+  ai: z.object({ lorgoshki: aiMemory("lorgoshki").optional(), robots: aiMemory("robots").optional() }).optional(),
   status: z.literal("running"),
 }).superRefine((state, ctx) => {
   const valid = state.tiles.length === state.size * state.size

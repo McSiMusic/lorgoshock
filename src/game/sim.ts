@@ -1,7 +1,7 @@
 import { playAiTurn } from "./ai";
 import { createSession, type EngineSession, type PlayCommand } from "./engine";
 import { checkInvariants } from "./invariants";
-import { UNIT_BY_TIER, type DeliveryItem, type Faction, type GameState, type UnitKind } from "./model";
+import { UNIT_BY_TIER, type DeliveryItem, type Faction, type GameState, type StrategyId, type UnitKind } from "./model";
 import { clearEvents, type Replay } from "./replay";
 import { cityIncome, createGame, incomeForRank } from "./rules";
 
@@ -31,11 +31,15 @@ export type GameResult = {
   social: { stuns: number; strikes: number; hits: number; xpLost: number; kills: number };
   /** "Sell yourself" takeover attempts per faction: tries, successes and the sum of the attempt numbers that succeeded. */
   captures: Record<Faction, { attempts: number; successes: number; attemptSum: number }>;
+  /** AI strategies per side: the opening one, turns spent in each, switches and entries into Defense. */
+  strategies: Record<Faction, StrategyTrack>;
   rejected: number;
   violations: string[];
   replay?: Replay;
   ms: number;
 };
+
+export type StrategyTrack = { start: StrategyId | null; turns: Partial<Record<StrategyId, number>>; switches: number; defenseEntries: number };
 
 export type GameOptions = {
   seed: string;
@@ -77,6 +81,10 @@ export function playGame(options: GameOptions): GameResult {
     deliveries: { ordered: {}, delivered: 0, failed: 0 },
     social: { stuns: 0, strikes: 0, hits: 0, xpLost: 0, kills: 0 },
     captures: { lorgoshki: { attempts: 0, successes: 0, attemptSum: 0 }, robots: { attempts: 0, successes: 0, attemptSum: 0 } },
+    strategies: {
+      lorgoshki: { start: null, turns: {}, switches: 0, defenseEntries: 0 },
+      robots: { start: null, turns: {}, switches: 0, defenseEntries: 0 },
+    },
   };
   const commands: PlayCommand[] = [];
   const base = createSession(state, {
@@ -143,12 +151,23 @@ export function playGame(options: GameOptions): GameResult {
   };
 
   const order: Faction[] = [state.playerFaction, state.botFaction];
+  const lastStrategy = new Map<Faction, StrategyId>();
   outer: while (state.status === "running" && state.turn <= maxTurns) {
     const turn = state.turn as (typeof SNAPSHOT_TURNS)[number];
     if (SNAPSHOT_TURNS.includes(turn)) result.snapshots[turn] = snapshot(state);
     for (const faction of order) {
       const ai = playAiTurn(session, faction, { autoAcknowledgeProgress: true });
       result.rejected += ai.rejected.length;
+      const memory = state.ai?.[faction];
+      if (memory) {
+        const track = result.strategies[faction];
+        const previous = track.start === null ? null : lastStrategy.get(faction);
+        if (track.start === null) track.start = memory.strategy;
+        if (memory.strategy === "defense" && previous !== "defense") track.defenseEntries += 1;
+        track.turns[memory.strategy] = (track.turns[memory.strategy] ?? 0) + 1;
+        track.switches = memory.switches;
+        lastStrategy.set(faction, memory.strategy);
+      }
       if (state.status !== "running") break outer;
       const ended = session.exec({ type: "END_TURN" });
       if (!ended.ok) {

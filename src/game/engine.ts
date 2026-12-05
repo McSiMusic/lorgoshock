@@ -1,5 +1,5 @@
 import type { Base, BotAction, CombatEvent, CourierEvent, DeliveryItem, Faction, GameCommand, GameEvent, GameState, IncomeEvent, MovementEvent, ResourceEvent, Tile, Unit, UnitKind } from "./model";
-import { CITY_EFFECT_TURNS, COFFEE_THROW_DAMAGE, DELIVERY_ITEMS, UNIT_BY_TIER, UNIT_DEFINITIONS, UNIT_NAMES_EN } from "./model";
+import { AI_STRATEGIES, CITY_EFFECT_TURNS, COFFEE_THROW_DAMAGE, DELIVERY_ITEMS, UNIT_BY_TIER, UNIT_DEFINITIONS, UNIT_NAMES_EN } from "./model";
 import { hash, makeIdentity } from "./names";
 import { STARLINKEDIN_BRANCH, TECHNOLOGIES, researchCost } from "./technologies";
 import {
@@ -1023,6 +1023,15 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
           throw new GameCommandError("Бросок недоступен: нужен предмет в руках, цель в радиусе 3, и юнит ещё не атаковал.",
             "Can't throw: you need an item in hand, a target within 3 tiles, and the unit must not have attacked yet.");
         }
+        break;
+      }
+      case "AI_MEMORY": {
+        const { memory } = command;
+        const counters = [memory.since, memory.threatTurns, memory.calmTurns, memory.switches];
+        if (!(AI_STRATEGIES[actor] as readonly string[]).includes(memory.strategy) || !counters.every((value) => Number.isInteger(value) && value >= 0)) {
+          throw new GameCommandError("Неизвестная стратегия ИИ.", "Unknown AI strategy.");
+        }
+        game.ai = { ...game.ai, [actor]: { ...memory } };
         break;
       }
       case "END_TURN":

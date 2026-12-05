@@ -2,6 +2,14 @@ export type Faction = "lorgoshki" | "robots";
 export type Terrain = "plain" | "forest" | "mountain" | "water";
 export type UnitKind = "junior" | "middle" | "senior" | "workerBot" | "workerBotV2" | "workerBotV3" | "virus" | "rover" | "chatbot" | "framework";
 export const MAP_SIZES = [8, 16, 24] as const;
+/** AI strategies per faction (see the lorgoshock-enemy-ai skill). Defense is never picked at the start. */
+export const AI_STRATEGIES = {
+  robots: ["sabotage", "onslaught", "expansion", "defense"],
+  lorgoshki: ["networking", "onslaught", "counterintel", "defense"],
+} as const;
+export type StrategyId = (typeof AI_STRATEGIES)[Faction][number];
+/** `since`: turn of the last switch; `threatTurns` / `calmTurns`: consecutive turns with / without a company under threat. */
+export type AiMemory = { strategy: StrategyId; since: number; threatTurns: number; calmTurns: number; switches: number };
 export const DEFAULT_MAP_SIZE = 8;
 export type Base = {
   id: string;
@@ -153,6 +161,8 @@ export type GameState = {
   pendingProgress?: PendingProgress[];
   /** The bot's own exploration map, one "0"/"1" per tile (row-major). The player's map is `tile.explored`. */
   botExplored?: string;
+  /** AI memory per faction: the current strategy and its counters (written only by the AI, through AI_MEMORY). */
+  ai?: Partial<Record<Faction, AiMemory>>;
   status: "running" | "won" | "lost";
 };
 
@@ -240,5 +250,7 @@ export type GameCommand =
   | { type: "SECURITY_CHECK"; unitId: string }
   | { type: "ORDER"; unitId: string; item: DeliveryItem }
   | { type: "THROW"; unitId: string; x: number; y: number }
+  /** The AI records its strategy memory (no other effect). */
+  | { type: "AI_MEMORY"; memory: AiMemory }
   | { type: "END_TURN" };
 import type { Identity, LocalizedName } from "./names";
