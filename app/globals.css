@@ -462,10 +462,14 @@ kbd { padding: 3px 6px; border: 1px solid #464a3d; color: #c9b57a; font: inherit
 /* Units can still act: the button works but stays quiet. Everyone is done: it lights up and breathes. */
 .end-turn-button.units-pending { border-color: #e6bc6966; background: #1d2030; color: #e6bc69; }
 .end-turn-button.units-pending:hover:not(:disabled) { background: #2a2d40; }
-.end-turn-button.all-done:not(:disabled) { animation: end-turn-ready 1.6s ease-in-out infinite; }
-@keyframes end-turn-ready { 0%, 100% { box-shadow: 0 0 0 0 #ffd25a00; } 50% { box-shadow: 0 0 14px 3px #ffd25a88; } }
-@media (prefers-reduced-motion: reduce) { .end-turn-button.all-done:not(:disabled) { animation: none; box-shadow: 0 0 10px 2px #ffd25a77; } }
-@media (prefers-reduced-motion: reduce) { .end-turn-button.all-done:not(:disabled) { animation: none; box-shadow: 0 0 10px 2px #ffd25a77; } }
+/* Pulses are opacity on a pseudo-element: the compositor animates it without repainting the page each frame
+   (an animated box-shadow over the WebGL map repainted every frame and loaded weak phone GPUs). */
+.end-turn-button.all-done:not(:disabled)::before {
+  position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 14px 3px #ffd25a88; content: ""; pointer-events: none;
+  animation: soft-pulse 1.6s ease-in-out infinite;
+}
+@keyframes soft-pulse { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .end-turn-button.all-done:not(:disabled)::before { animation: none; opacity: 1; } }
 .end-confirm .launch-button + .launch-button { margin-top: 8px; }
 .end-turn-button > span:last-child { font: 18px var(--sans); }
 
@@ -482,7 +486,7 @@ kbd { padding: 3px 6px; border: 1px solid #464a3d; color: #c9b57a; font: inherit
 .sound-toggle.active { color: #ffda7c; border-color: #ffda7c55; }
 .sound-toggle.active span { opacity: 1; }
 .game-header .sound-toggle { height: 36px; }
-.panel-backdrop { position: fixed; z-index: 7; inset: 0; padding: 18px; display: grid; place-items: center; background: #080b09b8; backdrop-filter: blur(5px); }
+.panel-backdrop { position: fixed; z-index: 7; inset: 0; padding: 18px; display: grid; place-items: center; background: #080b09d9; }
 .game-popup { width: min(500px, 100%); max-height: min(82vh, 700px); overflow: auto; padding: 22px; border: 1px solid #7770a3; background: linear-gradient(145deg, #242644, #17192e); box-shadow: 0 25px 90px #000b; }
 .tech-popup { width: min(620px, 100%); }
 .popup-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; padding-bottom: 14px; border-bottom: 1px solid #ffffff1a; }
@@ -520,7 +524,7 @@ kbd { padding: 3px 6px; border: 1px solid #464a3d; color: #c9b57a; font: inherit
 .action-bar .secondary-action { width: auto; min-height: 38px; margin: 0; border-color: #626044; background: #302d23; color: #f0d47a; }
 .action-bar .end-turn-button { width: auto; min-width: 125px; margin: 0; gap: 15px; }
 
-.modal-backdrop { position: fixed; z-index: 4; inset: 0; padding: 20px; display: grid; place-items: center; background: #080b09c9; backdrop-filter: blur(7px); }
+.modal-backdrop { position: fixed; z-index: 4; inset: 0; padding: 20px; display: grid; place-items: center; background: #080b09dd; }
 .coffee-modal, .result-modal { width: min(530px, 100%); padding: 30px; border: 1px solid #6c6045; background: linear-gradient(145deg, #21251e, #171c18); box-shadow: 0 25px 90px #0009; }
 .coffee-modal .eyebrow { margin-bottom: 15px; }
 .coffee-cup { margin: 10px 0 13px; font-size: 35px; }
@@ -665,8 +669,7 @@ html:has(.rules-page), body:has(.rules-page) {
   display: inline-flex;
   align-items: center;
   border: 1px solid #ffffff24;
-  background: #121428dc;
-  backdrop-filter: blur(9px);
+  background: #121428f0;
 }
 .game-brand { gap: 8px; }
 .game-brand .brand-mark { width: 27px; height: 27px; }
@@ -715,7 +718,6 @@ html:has(.rules-page), body:has(.rules-page) {
   border-color: #ffffff33;
   background: #16182de8;
   box-shadow: 0 8px 36px #0008;
-  backdrop-filter: blur(12px);
 }
 .action-bar > * { pointer-events: auto; }
 .selection-summary { min-width: 130px; }
@@ -1204,7 +1206,7 @@ html:has(.rules-page), body:has(.rules-page) {
 .rules-extra p { margin: 4px 0 0; color: #c0c1d2; font: 11px/1.45 var(--sans); }
 .rules-page-footer { max-width: 1050px; min-height: 48px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid #ffffff17; color: #8589a8; font: 8px var(--mono); letter-spacing: .06em; }
 .rules-popup { width: min(900px, 100%); max-height: min(90dvh, 880px); padding: 15px 20px 18px; }
-.rules-popup > .popup-header { position: sticky; z-index: 2; top: -15px; margin: -15px -20px 0; padding: 14px 20px; background: #22233df7; backdrop-filter: blur(8px); }
+.rules-popup > .popup-header { position: sticky; z-index: 2; top: -15px; margin: -15px -20px 0; padding: 14px 20px; background: #22233dfc; }
 .rules-popup .rules-content { padding: 14px 0 4px; }
 .rules-popup .rules-hero { min-height: 155px; padding: 16px 20px; grid-template-columns: minmax(0, 1fr) 195px; }
 .rules-popup .rules-hero-art { height: 120px; }
@@ -1370,8 +1372,11 @@ html:has(.rules-page), body:has(.rules-page) {
 .tutorial-next { border: 1px solid #edc372; background: linear-gradient(100deg, #ecc46f, #dfaa57); color: #231d13; }
 .tutorial-next:disabled { opacity: .5; cursor: default; }
 .tutorial-exit { border: 1px solid #ffffff40; background: transparent; color: #fff3cccc; }
-.tutorial-target { position: relative; animation: tutorial-pulse 1.1s ease-in-out infinite; outline: 2px solid #ffe26e; outline-offset: 2px; }
-@keyframes tutorial-pulse { 0%, 100% { box-shadow: 0 0 0 0 #ffe26e00; } 50% { box-shadow: 0 0 0 6px #ffe26e88; } }
+.tutorial-target { position: relative; outline: 2px solid #ffe26e; outline-offset: 2px; }
+.tutorial-target::before {
+  position: absolute; inset: 0; box-shadow: 0 0 0 6px #ffe26e88; content: ""; pointer-events: none;
+  animation: soft-pulse 1.1s ease-in-out infinite;
+}
 @media (max-width: 640px) {
   .tutorial-coach { top: 70px; padding: 7px 8px; gap: 8px; }
   .tutorial-coach-face { flex-basis: 38px; width: 38px; height: 38px; }

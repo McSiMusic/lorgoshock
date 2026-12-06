@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Application, Assets, BitmapText, Container, Graphics, Sprite, Text, Texture, TilingSprite } from "pixi.js";
+import { Application, Assets, BitmapFont, BitmapText, Container, Graphics, Sprite, Text, Texture, TilingSprite } from "pixi.js";
 import { OutlineFilter } from "pixi-filters";
 import { createIsometricGrid, fleePosition, initialMapZoom, screenToTile, tileCenter } from "../game/isometric";
 import { buildingKind, buildingLayout, type TerrainKind } from "../game/buildings";
@@ -169,6 +169,16 @@ function badgeFrames(grid: ReturnType<typeof createIsometricGrid>, game: GameSta
 }
 
 /**
+ * Empties a layer that is redrawn from scratch. `context: true` matters: in Pixi 8 a Graphics destroyed with options
+ * keeps its GraphicsContext (the geometry and its GPU buffers) unless asked, and the dynamic layer is rebuilt every
+ * animation frame — on a phone that leaked gigabytes of GPU memory until Chrome crashed. Textures stay: they are the
+ * shared art.
+ */
+function clearLayer(root: Container): void {
+  for (const child of root.removeChildren()) child.destroy({ children: true, context: true });
+}
+
+/**
  * Cables: one straight PNG strip per segment between neighbouring tiles, rotated and stretched in screen space
  * (the four isometric directions come from rotation). Drawn only where the player has explored both ends.
  */
@@ -272,6 +282,22 @@ const ART_FILES = {
 } as const;
 
 type GameArt = { [K in keyof typeof ART_FILES.units | keyof typeof ART_FILES.world]: Texture };
+
+/**
+ * The health digits' bitmap font, installed once by name. Pixi 8 keys an outlined dynamic bitmap font by the TextStyle
+ * object's unique id, so an inline style made a brand-new font (a 512×512 page in GPU memory) for every number on
+ * every redrawn frame: gigabytes within a minute of animation on a phone, then Chrome crashed.
+ */
+const HP_FONT = "lorgoshock-hp";
+let hpFontInstalled = false;
+function hpFont(): string {
+  if (!hpFontInstalled) {
+    BitmapFont.install({ name: HP_FONT, chars: [["0", "9"]], resolution: 2,
+      style: { fontFamily: "Arial", fontWeight: "bold", fontSize: 28, fill: 0xffffff, stroke: { color: 0x0d1520, width: 7, join: "round" } } });
+    hpFontInstalled = true;
+  }
+  return HP_FONT;
+}
 
 let whiteOutline: OutlineFilter | undefined;
 function outline(): OutlineFilter {
@@ -627,7 +653,7 @@ function drawUnit(
   // Faction colour as the fill; a wounded unit's number turns red-ish so damage reads at a glance.
   const wounded = unit.hp < UNIT_DEFINITIONS[unit.kind].maxHp;
   const hpFill = wounded ? 0xff8a7a : isHuman ? 0xffdf68 : 0x63ffe1;
-  const hpText = new BitmapText({ text: String(unit.hp), style: { fontFamily: "Arial", fontWeight: "bold", fontSize: 28, fill: 0xffffff, stroke: { color: 0x0d1520, width: 7, join: "round" } } });
+  const hpText = new BitmapText({ text: String(unit.hp), style: { fontFamily: hpFont(), fontSize: 28 } });
   const hpHeight = Math.max(8, Math.min(size * 0.24, 22));
   hpText.scale.set(hpHeight / 28);
   hpText.tint = hpFill;
@@ -666,7 +692,7 @@ function drawStaticWorld(
   art: GameArt,
   revealMap: boolean,
 ): void {
-  root.removeChildren().forEach((child) => child.destroy({ children: true }));
+  clearLayer(root);
   const grid = createIsometricGrid(app.screen.width, app.screen.height, game.size);
   const tiles = [...game.tiles].sort((a, b) => a.x + a.y - b.x - b.y);
   tiles.forEach((tile, index) => drawTile(root, grid, game, tile, index, art, revealMap));
@@ -904,7 +930,7 @@ function drawLatest(
   /** Units drawn by the combat animation instead of the usual pass (a framework itself stays in place). */
   const fighting = new Set(combatGroup.flatMap((event) => (event.item === "framework" ? [event.defender.id] : [event.attacker.id, event.defender.id])));
   const struck = new Set(combatGroup.map((event) => event.defender.id));
-  root.removeChildren().forEach((child) => child.destroy({ children: true }));
+  clearLayer(root);
   floatingIcons.length = 0;
   world.pivot.set(app.screen.width / 2, app.screen.height / 2);
   world.position.set(app.screen.width / 2 + pan.x, app.screen.height / 2 + pan.y);
