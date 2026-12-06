@@ -868,14 +868,18 @@ html:has(.rules-page), body:has(.rules-page) {
 /* Debug scenarios: a menu of ready-made positions (dev build or ?debug=1) and the hint of the running one. */
 .scenario-menu { display: inline-flex; align-items: center; gap: 6px; min-height: 27px; padding: 0 7px; border: 1px dashed #ffda7c66; background: #10131d; color: #ffda7c; font: 8px var(--mono); }
 .scenario-menu select { max-width: 190px; min-height: 22px; border: 1px solid #ffffff22; background: #1d2030; color: #fff3cc; font: 9px var(--mono); }
-.scenario-menu.in-game { position: absolute; z-index: 3; top: 124px; left: 13px; }
-.scenario-hint { position: absolute; z-index: 3; top: 12px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); display: grid; gap: 4px; padding: 9px 12px; border: 1px dashed #ffda7c88; background: #121428e8; color: #e8e4d4; font-size: 12px; line-height: 1.45; }
+.landing:has(> .scenario-menu) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.landing > .scenario-menu { display: flex; min-width: 0; margin: 8px 0 0; min-height: 36px; }
+.landing > .scenario-menu select { flex: 1; min-width: 0; max-width: none; min-height: 30px; font-size: 12px; }
+/* Debug widgets stack in one column under the header, so nothing overlaps. */
+.debug-stack { position: absolute; z-index: 3; top: 92px; left: 13px; right: 13px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; }
+.debug-stack > * { pointer-events: auto; }
+.debug-stack:empty { display: none; }
+.scenario-menu.in-game { max-width: 100%; }
+.scenario-menu.in-game select { min-width: 0; }
+.scenario-hint { order: -1; width: min(560px, 100%); display: grid; gap: 4px; padding: 9px 12px; border: 1px dashed #ffda7c88; background: #121428e8; color: #e8e4d4; font-size: 12px; line-height: 1.45; }
 .scenario-hint strong { color: #ffda7c; font: 8px var(--mono); letter-spacing: .08em; }
 .fog-toggle {
-  position: absolute;
-  z-index: 3;
-  top: 92px;
-  left: 13px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -984,8 +988,9 @@ html:has(.rules-page), body:has(.rules-page) {
   .action-bar .end-turn-button { gap: 3px; }
   .event-queue { top: 83px; right: 7px; width: min(190px, 48%); gap: 4px; }
   .event-toast { padding: 6px 8px; font-size: 9px; }
-  .fog-toggle { top: 76px; left: 7px; padding: 4px 5px; font-size: 7px; }
-  .scenario-menu.in-game { top: 104px; left: 7px; }
+  .debug-stack { top: 48px; left: 7px; right: 7px; gap: 4px; }
+  .fog-toggle { padding: 4px 5px; font-size: 7px; }
+  .scenario-hint { padding: 6px 9px; font-size: 11px; line-height: 1.35; }
   .scenario-menu select { max-width: 140px; }
   .game-popup { padding: 14px 12px; }
   .game-popup .recruit-list { max-height: 28dvh; }

@@ -942,8 +942,9 @@ function GameApp() {
             <img className="brand-mark" src="./icon-512.png" alt="" />
             <a className="rules-link" href="./rules/"><span aria-hidden="true">?</span>{text.rules}</a>
           </div>
-          <div className="landing-controls">{debugMenu && <ScenarioMenu language={language} start={startScenario} />}<SoundToggle on={soundOn} toggle={toggleSound} language={language} /><LanguageSwitch language={language} setLanguage={setLanguage} /></div>
+          <div className="landing-controls"><SoundToggle on={soundOn} toggle={toggleSound} language={language} /><LanguageSwitch language={language} setLanguage={setLanguage} /></div>
         </header>
+        {debugMenu && <ScenarioMenu language={language} start={startScenario} />}
         <section className="hero">
           <div className="hero-copy">
             <h1>Lorgoshock<span>:</span><br /><em>Open to Work</em></h1>
@@ -1021,6 +1022,7 @@ function GameApp() {
       {storageError && <div className="save-warning" role="alert">{text[storageError]}</div>}
       <section className="game-layout">
         <div className="map-column">
+          <div className="debug-stack">
           {!game.tutorial && <label className="fog-toggle" title={text.revealMapHint}>
             <span>DEBUG · {text.revealMap}</span>
             <input type="checkbox" role="switch" checked={revealMap} onChange={(event) => setRevealMap(event.target.checked)} aria-label={text.revealMapHint} />
@@ -1030,6 +1032,7 @@ function GameApp() {
             const scenario = SCENARIOS.find((entry) => entry.id === game.debugScenario);
             return scenario ? <div className="scenario-hint" role="note"><strong>DEBUG · {scenario.title[language]}</strong><span>{scenario.hint[language]}</span></div> : null;
           })()}
+          </div>
           {/* Same stacking context as the coach (.game-layout is one), so in the tutorial the toasts can sit under its card. */}
           <div className={`event-queue${game.tutorial ? " under-coach" : ""}`} aria-live="polite" aria-relevant="additions">
             {notices.slice(0, 2).map((notice) => <EventToast key={notice.id} notice={notice} language={language} dismiss={dismissNotice} />)}
