@@ -13,7 +13,7 @@ import { claimCityTerritory } from "./territory";
 type Point = { x: number; y: number };
 type Localized = { ru: string; en: string };
 
-export type ScenarioId = "reveal" | "spotted" | "rover" | "fog" | "heal" | "capture" | "buildings" | "framework" | "cable";
+export type ScenarioId = "reveal" | "spotted" | "rover" | "fog" | "heal" | "capture" | "buildings" | "framework" | "cable" | "terrain";
 
 export type Scenario = { id: ScenarioId; title: Localized; hint: Localized; create: () => GameState };
 
@@ -167,6 +167,24 @@ export const SCENARIOS: Scenario[] = [
         { id: "e1", faction: "lorgoshki", kind: "junior", at: { x: 1, y: 4 }, home: 1, extra: { stun: "stunned", moved: true, attacked: true } },
         { id: "e2", faction: "lorgoshki", kind: "middle", at: { x: 1, y: 2 }, home: 1, extra: { stun: "stunned", moved: true, attacked: true } },
       ], { robots: [0, 3, 2] }, true);
+      return state;
+    },
+  },
+  {
+    id: "terrain",
+    title: { ru: "Местность и освоение", en: "Terrain and development" },
+    hint: { ru: "Лес и пни после вырубки, горы, карьер Роботов и тропа Лоргошков, вода и воркейшн на матрасе: всё должно стоять на своих тайлах.", en: "Forest and stumps after logging, mountains, the Robots' quarry and the Lorgoshki trail, water and a workation float: everything must sit on its tile." },
+    create: () => {
+      const state = board("terrain", "lorgoshki", ["........", ".ff.mm..", ".ff.mm..", "........", ".www....", ".www....", "........", "........"], HOMES,
+        [{ id: "p1", faction: "lorgoshki", kind: "junior", at: { x: 3, y: 6 }, home: 0 }], {}, true);
+      const develop = (x: number, y: number, faction: Faction) => {
+        state.tiles[y * SIZE + x] = { ...state.tiles[y * SIZE + x], poiClaimed: true, harvestedBy: faction };
+      };
+      develop(2, 2, "lorgoshki"); // stumps
+      develop(5, 1, "robots"); // quarry
+      develop(5, 2, "lorgoshki"); // hiking trail
+      develop(2, 5, "lorgoshki"); // workation floats
+      develop(3, 4, "robots"); // robots' water development
       return state;
     },
   },

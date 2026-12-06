@@ -62,31 +62,38 @@
       "id": "forest-complete",
       "file": "world/forest-complete.png",
       "kind": "sprite",
-      "prompt": "A dense cluster of four or five pine trees of different heights on one tile, dark green crowns with a lighter green highlight, a few small bushes and two grey rocks at the base."
+      "prompt": "A dense cluster of four or five pine trees of different heights, dark green crowns with a lighter green highlight, a few small bushes and two grey rocks at the base. No ground plate, no base, no tile under it: the trunks stand directly on the background."
     },
     {
       "id": "forest-stumps",
       "file": "world/forest-stumps-matched.png",
       "kind": "sprite",
-      "prompt": "The same forest tile after logging: four or five fresh tree stumps with light cut rings, a few small bushes and two grey rocks, wood chips around."
+      "prompt": "Exactly the pine tree cluster, after logging: four thin stumps (as wide as the pine trunks) cut close to the ground at the trees' positions, small green bushes, two grey rocks, wood chips. No plate or ground under it. Processed at the same scale as the trees (scaleLike).",
+      "scaleLike": "forest-complete-2"
     },
     {
       "id": "mountain-complete",
       "file": "world/mountain-complete.png",
       "kind": "sprite",
-      "prompt": "A single rocky mountain filling one tile: grey-blue stone faces with clear planes, a white snow cap, a few small green patches at the foot."
+      "prompt": "A lone grey-blue rocky mountain peak with a white snow cap, like a cut-out sticker: its bottom edge is the irregular outline of the rocks, no slab, plinth or tile under it. A few small green grass tufts on the lowest rocks."
     },
     {
       "id": "mountain-quarry",
       "file": "world/mountain-quarry.png",
       "kind": "sprite",
-      "prompt": "The same rocky mountain with a robot lithium quarry cut into its side: terraced pit, a small yellow excavator robot, a conveyor, glowing cyan crystals in the rock."
+      "prompt": "Exactly the same mountain (same shape, same sticker-like rocky foot) with a robot lithium quarry cut into its front: a few terraces, a small yellow excavator robot, a short conveyor, glowing cyan crystals. Snow cap kept.",
+      "scaleLike": "mountain-complete-2"
     },
     {
       "id": "mountain-hike",
       "file": "world/mountain-hike.png",
       "kind": "sprite",
-      "prompt": "A hiking trail overlay for a mountain tile: a winding sandy path with small wooden waypoint posts and a small red flag at the top, no mountain itself."
+      "prompt": "Exactly the same mountain (same shape, same sticker-like rocky foot, no quarry) with a lit hiking trail: a winding sandy path up the front slope, small wooden waypoint posts and warm lanterns, a small red flag on the summit. Drawn instead of the plain mountain once the Lorgoshki develop it.",
+      "scaleLike": "mountain-complete-2",
+      "canvas": {
+        "width": 512,
+        "height": 384
+      }
     },
     {
       "id": "workation-floats",

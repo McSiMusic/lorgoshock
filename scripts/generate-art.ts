@@ -17,7 +17,11 @@ import { readGeminiKey } from "./gemini-key";
  * The canvas is the size of the file being replaced (the map fits sprites by proportion), unless `canvas` says otherwise.
  */
 type Kind = "unit" | "icon" | "strip" | "sprite" | "tile";
-type Item = { id: string; file: string; kind: Kind; prompt: string; canvas?: { width: number; height: number } };
+/**
+ * `scaleLike`: a raw of another item (e.g. "forest-complete-2", from the same chat and camera) whose scale this one
+ * keeps instead of filling the canvas: stumps stay as small as the trees they replace.
+ */
+type Item = { id: string; file: string; kind: Kind; prompt: string; canvas?: { width: number; height: number }; scaleLike?: string };
 /** `kindStyle`: extra prompt lines per kind (tiles have no background to key out, sprites stand on a tile...). */
 /** `lorgo`, `robot`: shared descriptions, substituted for `{lorgo}` / `{robot}` in item prompts. */
 type Batch = { name: string; style: string; lorgo?: string; robot?: string; kindStyle?: Partial<Record<Kind, string>>; items: Item[] };
@@ -228,10 +232,30 @@ function bounds(pixels: { data: Buffer; width: number; height: number }): { left
 }
 
 /** Trim, fit into the canvas (units and sprites: base at bottom centre; icons: centred), compress. */
-async function finish(raw: Buffer, kind: Kind, canvas: { width: number; height: number }): Promise<Buffer> {
+async function finish(raw: Buffer, kind: Kind, canvas: { width: number; height: number }, reference?: Buffer): Promise<Buffer> {
   if (kind === "tile") return finishTile(raw);
   const pixels = await keyOut(raw);
   const box = bounds(pixels);
+  if (reference) {
+    // Same scale as the reference subject (both raws resized to a common width first), then placed like the rest.
+    const refPixels = await keyOut(reference);
+    const refBox = bounds(refPixels);
+    const padX = kind === "strip" ? 0 : PADDING;
+    const fit = Math.min((canvas.width - padX * 2) / refBox.width, (canvas.height - PADDING * 2) / refBox.height) * (refPixels.width / pixels.width);
+    // Never past the canvas (a flag on a summit may stick out over the reference).
+    const scale = Math.min(fit, (canvas.width - padX * 2) / box.width, (canvas.height - PADDING * 2) / box.height);
+    const subject = await sharp(pixels.data, { raw: { width: pixels.width, height: pixels.height, channels: 4 } })
+      .extract(box)
+      .resize({ width: Math.max(1, Math.round(box.width * scale)), height: Math.max(1, Math.round(box.height * scale)), fit: "fill", kernel: "lanczos3" })
+      .png()
+      .toBuffer({ resolveWithObject: true });
+    const left = Math.round((canvas.width - subject.info.width) / 2);
+    const top = canvas.height - PADDING - subject.info.height;
+    return sharp({ create: { ...canvas, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+      .composite([{ input: subject.data, left: Math.max(0, left), top: Math.max(0, top) }])
+      .png({ compressionLevel: 9, palette: true, quality: 92, effort: 10 })
+      .toBuffer();
+  }
   // A strip runs edge to edge (segments are stretched between tile centres in the game); the rest keeps a padding.
   const padX = kind === "strip" ? 0 : PADDING;
   const subject = await sharp(pixels.data, { raw: { width: pixels.width, height: pixels.height, channels: 4 } })
@@ -333,7 +357,8 @@ async function main(): Promise<void> {
       try {
         const raw = processOnly ? readFileSync(join(rawDir, fileName)) : await generate(key, model, promptOf(item), aspectOf(item.kind, canvas));
         if (!processOnly) writeFileSync(join(rawDir, fileName), raw);
-        const png = await finish(raw, item.kind, canvas);
+        const referenceName = item.scaleLike && rawFiles.find((file) => file.replace(/\.[a-z]+$/i, "") === item.scaleLike);
+        const png = await finish(raw, item.kind, canvas, referenceName ? readFileSync(join(rawDir, referenceName)) : undefined);
         const file = join(outDir, `${name}.png`);
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, png);

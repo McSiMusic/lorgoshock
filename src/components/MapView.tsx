@@ -327,16 +327,15 @@ function drawTileDetails(
   const variant = (tile.x * 17 + tile.y * 31 + index * 7) % 2;
   const object = tile.terrain === "forest"
     ? (tile.poiClaimed && !tile.poi ? art.stumps : art.forestObjectA)
-    : tile.terrain === "mountain" ? (tile.poiClaimed && !tile.poi && (tile.harvestedBy ?? game.playerFaction) === "robots" ? art.mine : (variant ? art.mountainObjectB : art.mountainObjectA)) : null;
+    : tile.terrain === "mountain"
+      // A developed mountain is its own picture: the robots' quarry or the Lorgoshki's lit hiking trail.
+      ? (tile.poiClaimed && !tile.poi ? ((tile.harvestedBy ?? game.playerFaction) === "robots" ? art.mine : art.hike) : (variant ? art.mountainObjectB : art.mountainObjectA))
+      : null;
   if (object) {
     const sprite = addWorldSprite(root, object, x, y + height * 0.45, width * (tile.terrain === "forest" ? 2 : 1.5), height * 2.7);
     if (tile.terrain === "forest") sprite.anchor.y = 966 / 1120;
     if (tile.terrain === "forest" && variant) sprite.scale.x *= -1;
     if (highlighted) sprite.filters = [outline()];
-  }
-  if (tile.terrain === "mountain" && tile.poiClaimed && !tile.poi && (tile.harvestedBy ?? game.playerFaction) !== "robots") {
-    const development = tile.harvestedBy ?? game.playerFaction;
-    if (development === "lorgoshki") addWorldSprite(root, art.hike, x, y + height * 0.4, width * 1.5, height * 2.7);
   }
   if (tile.geese && !tile.poiClaimed) {
     const geese = addWorldSprite(root, art.geese, x, y, width * 0.85, height * 1.55);

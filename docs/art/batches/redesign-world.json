@@ -65,18 +65,6 @@
       "prompt": "A fluffy white cumulus cloud floating in the air with a small server rack built into its middle: blinking green and blue status lights, a few cables dangling below like rain. A friendly-ordinary cloud, no face, no eyes, not cute, not scary."
     },
     {
-      "id": "hr-negotiation",
-      "file": "world/hr-negotiation.png",
-      "kind": "icon",
-      "prompt": "Capture badge: a round speech bubble with a Lorgoshka recruiter and a candidate shaking hands across a small table, salmon-pink skin, simple shapes."
-    },
-    {
-      "id": "robot-layoff",
-      "file": "world/robot-layoff.png",
-      "kind": "icon",
-      "prompt": "Capture badge: a round speech bubble with a cardboard box of office things (plant, mug) and a red downward arrow, a robot pincer hand handing it over."
-    },
-    {
       "id": "cable-lorgo",
       "file": "world/cable-lorgo.png",
       "kind": "strip",
