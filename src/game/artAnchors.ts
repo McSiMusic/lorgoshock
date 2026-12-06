@@ -14,6 +14,11 @@ export const BUILDING_FILES = {
   robot2: "city-robot-2.png",
   robot3: "city-robot-3.png",
   coffee: "poi-coffee.png",
+  forest: "forest-complete.png",
+  stumps: "forest-stumps-matched.png",
+  mountain: "mountain-complete.png",
+  hike: "mountain-hike.png",
+  quarry: "mountain-quarry.png",
 } as const;
 
 /** Allowed offset, as a share of the image width (centre) or of the base width (base line). */

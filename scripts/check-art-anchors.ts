@@ -38,8 +38,12 @@ async function main(): Promise<void> {
     const layout = buildingLayout(kind, info, HALF_W, HALF_H);
     const w = Math.round(info.width * layout.scale), h = Math.round(info.height * layout.scale);
     const cx = CELL_W / 2, cy = CELL_H - 130;
-    const building = await sharp(path).resize(w, h).toBuffer();
     const left = Math.round(cx - layout.anchorX * w), top = Math.round(cy - layout.anchorY * h);
+    // Wide terrain (a forest canopy) can stick out of the cell: keep only the part inside it.
+    const crop = { left: Math.max(0, -left), top: Math.max(0, -top) };
+    const building = await sharp(await sharp(path).resize(w, h).toBuffer())
+      .extract({ ...crop, width: Math.min(w - crop.left, CELL_W - Math.max(0, left)), height: Math.min(h - crop.top, CELL_H - Math.max(0, top)) })
+      .toBuffer();
     const cell = await sharp({ create: { width: CELL_W, height: CELL_H, channels: 4, background: "#1b2a22" } })
       .composite([
         { input: meadow, left: cx - TILE_W / 2, top: cy - TILE_H / 2 },

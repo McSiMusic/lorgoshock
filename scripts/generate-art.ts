@@ -21,7 +21,14 @@ type Kind = "unit" | "icon" | "strip" | "sprite" | "tile";
  * `scaleLike`: a raw of another item (e.g. "forest-complete-2", from the same chat and camera) whose scale this one
  * keeps instead of filling the canvas: stumps stay as small as the trees they replace.
  */
-type Item = { id: string; file: string; kind: Kind; prompt: string; canvas?: { width: number; height: number }; scaleLike?: string };
+/**
+ * Tiles only: `edgesLike` — the raw of the main variant (e.g. "meadow-a-1") whose edges this variant takes over, so
+ * every pair of neighbours meets without a seam; `colorLike` — a raw whose average colour this one is pulled towards.
+ */
+type Item = {
+  id: string; file: string; kind: Kind; prompt: string; canvas?: { width: number; height: number }; scaleLike?: string;
+  edgesLike?: string; colorLike?: string;
+};
 /** `kindStyle`: extra prompt lines per kind (tiles have no background to key out, sprites stand on a tile...). */
 /** `lorgo`, `robot`: shared descriptions, substituted for `{lorgo}` / `{robot}` in item prompts. */
 type Batch = { name: string; style: string; lorgo?: string; robot?: string; kindStyle?: Partial<Record<Kind, string>>; items: Item[] };
@@ -61,10 +68,84 @@ function aspectOf(kind: Kind, canvas: { width: number; height: number }): string
  * Tile: the square texture is rotated 45° and squashed to 2:1, then masked to the diamond. The diamond's edges are the
  * square's edges, so a texture that tiles seamlessly as a square also meets its neighbours on the map without seams.
  */
-async function finishTile(raw: Buffer): Promise<Buffer> {
-  const square = await sharp(raw).resize(256, 256, { fit: "cover" }).png().toBuffer();
-  const rotated = await sharp(square).rotate(45, { background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer({ resolveWithObject: true });
-  const size = Math.round(256 * Math.SQRT2);
+const TILE_SIDE = 256;
+type Rgb = Float32Array;
+
+async function squareOf(raw: Buffer): Promise<Rgb> {
+  const data = await sharp(raw).resize(TILE_SIDE, TILE_SIDE, { fit: "cover" }).removeAlpha().raw().toBuffer();
+  return Float32Array.from(data);
+}
+
+/** Wrapped shift by half a side along one axis: the old borders meet in the middle, the middle becomes the border. */
+function rollHalf(image: Rgb, axis: "x" | "y"): Rgb {
+  const out = new Float32Array(image.length), n = TILE_SIDE, h = n / 2;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const sx = axis === "x" ? (x + h) % n : x, sy = axis === "y" ? (y + h) % n : y;
+    for (let c = 0; c < 3; c++) out[(y * n + x) * 3 + c] = image[(sy * n + sx) * 3 + c];
+  }
+  return out;
+}
+
+/** 0 at the border, 1 from a quarter of the side inwards (smoothstep). */
+function edgeWeight(distance: number): number {
+  const t = Math.min(1, Math.max(0, distance / (TILE_SIDE * 0.25)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Makes a texture tile seamlessly: along each axis it is cross-faded with its half-shifted copy, which is continuous
+ * exactly where the original has its seam (the border). The second pass keeps what the first one fixed.
+ */
+function seamless(image: Rgb): Rgb {
+  let result = image;
+  for (const axis of ["x", "y"] as const) {
+    const rolled = rollHalf(result, axis), out = new Float32Array(result.length), n = TILE_SIDE;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const p = axis === "x" ? x : y;
+      const w = edgeWeight(Math.min(p, n - 1 - p));
+      for (let c = 0; c < 3; c++) { const i = (y * n + x) * 3 + c; out[i] = result[i] * w + rolled[i] * (1 - w); }
+    }
+    result = out;
+  }
+  return result;
+}
+
+function averageColor(image: Rgb): [number, number, number] {
+  const sum = [0, 0, 0];
+  for (let i = 0; i < image.length; i += 3) for (let c = 0; c < 3; c++) sum[c] += image[i + c];
+  return sum.map((value) => value / (image.length / 3)) as [number, number, number];
+}
+
+/** Pulls the average colour 80% of the way to the reference's: variants stay a little different, not a checkerboard. */
+function pullColor(image: Rgb, reference: Rgb): Rgb {
+  const own = averageColor(image), target = averageColor(reference);
+  const gain = own.map((value, c) => (value + (target[c] - value) * 0.8) / Math.max(1, value));
+  return image.map((value, i) => Math.min(255, value * gain[i % 3]));
+}
+
+/** The variant keeps its own middle but takes the main variant's border, so any two tiles meet without a seam. */
+function takeEdges(image: Rgb, main: Rgb): Rgb {
+  const out = new Float32Array(image.length), n = TILE_SIDE;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const w = edgeWeight(Math.min(x, y, n - 1 - x, n - 1 - y));
+    for (let c = 0; c < 3; c++) { const i = (y * n + x) * 3 + c; out[i] = image[i] * w + main[i] * (1 - w); }
+  }
+  return out;
+}
+
+async function finishTile(raw: Buffer, refs: { edges?: Buffer; color?: Buffer } = {}): Promise<Buffer> {
+  let image = await squareOf(raw);
+  if (refs.color) image = pullColor(image, await squareOf(refs.color));
+  image = seamless(image);
+  if (refs.edges) image = takeEdges(image, seamless(await squareOf(refs.edges)));
+  const square = await sharp(Buffer.from(Uint8ClampedArray.from(image)), { raw: { width: TILE_SIDE, height: TILE_SIDE, channels: 3 } }).png().toBuffer();
+  // The texture is seamless now: rotate a 3×3 grid of it, so the diamond's edges (and the 1.5 px bleed past them) are
+  // real texture, not the half-transparent rim a lone rotated square gets.
+  const grid = await sharp({ create: { width: TILE_SIDE * 3, height: TILE_SIDE * 3, channels: 3, background: "#000" } })
+    .composite([0, 1, 2].flatMap((row) => [0, 1, 2].map((column) => ({ input: square, left: column * TILE_SIDE, top: row * TILE_SIDE }))))
+    .png().toBuffer();
+  const rotated = await sharp(grid).rotate(45, { background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer({ resolveWithObject: true });
+  const size = Math.round(TILE_SIDE * Math.SQRT2);
   const crop = { left: Math.floor((rotated.info.width - size) / 2), top: Math.floor((rotated.info.height - size) / 2), width: size, height: size };
   // The mask bleeds 1.5 px past the diamond: neighbouring tiles overlap a hair, so no see-through seam shows between them.
   const diamond = Buffer.from('<svg width="256" height="128"><polygon points="128,-1.5 259,64 128,129.5 -3,64" fill="#fff"/></svg>');
@@ -232,8 +313,8 @@ function bounds(pixels: { data: Buffer; width: number; height: number }): { left
 }
 
 /** Trim, fit into the canvas (units and sprites: base at bottom centre; icons: centred), compress. */
-async function finish(raw: Buffer, kind: Kind, canvas: { width: number; height: number }, reference?: Buffer): Promise<Buffer> {
-  if (kind === "tile") return finishTile(raw);
+async function finish(raw: Buffer, kind: Kind, canvas: { width: number; height: number }, reference?: Buffer, tileRefs?: { edges?: Buffer; color?: Buffer }): Promise<Buffer> {
+  if (kind === "tile") return finishTile(raw, tileRefs);
   const pixels = await keyOut(raw);
   const box = bounds(pixels);
   if (reference) {
@@ -358,7 +439,12 @@ async function main(): Promise<void> {
         const raw = processOnly ? readFileSync(join(rawDir, fileName)) : await generate(key, model, promptOf(item), aspectOf(item.kind, canvas));
         if (!processOnly) writeFileSync(join(rawDir, fileName), raw);
         const referenceName = item.scaleLike && rawFiles.find((file) => file.replace(/\.[a-z]+$/i, "") === item.scaleLike);
-        const png = await finish(raw, item.kind, canvas, referenceName ? readFileSync(join(rawDir, referenceName)) : undefined);
+        const rawOf = (name?: string) => {
+          const file = name && rawFiles.find((entry) => entry.replace(/\.[a-z]+$/i, "") === name);
+          return file ? readFileSync(join(rawDir, file)) : undefined;
+        };
+        const png = await finish(raw, item.kind, canvas, referenceName ? readFileSync(join(rawDir, referenceName)) : undefined,
+          { edges: rawOf(item.edgesLike), color: rawOf(item.colorLike) });
         const file = join(outDir, `${name}.png`);
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, png);

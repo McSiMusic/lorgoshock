@@ -1,7 +1,9 @@
 import type { Base } from "./model";
 
 type Footprint = { left: number; right: number; sidesY: number; frontX: number; frontY: number };
-type BuildingKind = "garage" | "human1" | "human2" | "human3" | "robot1" | "robot2" | "robot3" | "coffee";
+type BuildingKind = "garage" | "human1" | "human2" | "human3" | "robot1" | "robot2" | "robot3" | "coffee" | TerrainKind;
+/** Terrain objects stand on their tile like buildings: the ground under the trees or the foot of the mountain fills it. */
+export type TerrainKind = "forest" | "stumps" | "mountain" | "hike" | "quarry";
 
 // Contact points are measured in the original PNGs, not their transparent bounding boxes.
 export const BUILDING_FOOTPRINTS: Record<BuildingKind, Footprint> = {
@@ -13,9 +15,15 @@ export const BUILDING_FOOTPRINTS: Record<BuildingKind, Footprint> = {
   robot2: { left: 5, right: 416, sidesY: 386, frontX: 211, frontY: 506 },
   robot3: { left: 5, right: 207, sidesY: 449, frontX: 106, frontY: 506 },
   coffee: { left: 5, right: 213, sidesY: 192, frontX: 109, frontY: 250 },
+  forest: { left: 154, right: 905, sidesY: 703, frontX: 578, frontY: 1078 },
+  // Stumps keep the forest's scale (same canvas, drawn to the trees' size): the forest's footprint, moved to the stumps.
+  stumps: { left: 193, right: 944, sidesY: 739, frontX: 617, frontY: 1114 },
+  mountain: { left: 7, right: 432, sidesY: 267, frontX: 222, frontY: 377 },
+  hike: { left: 24, right: 420, sidesY: 275, frontX: 223, frontY: 377 },
+  quarry: { left: 10, right: 1230, sidesY: 747, frontX: 635, frontY: 1077 },
 };
 
-export function buildingKind(base: Base): Exclude<BuildingKind, "coffee"> {
+export function buildingKind(base: Base): Exclude<BuildingKind, "coffee" | TerrainKind> {
   if (!base.owner) return "garage";
   if (base.owner === "robots") return base.rank === 1 ? "robot1" : base.rank === 2 ? "robot2" : "robot3";
   return base.rank === 1 ? "human1" : base.rank === 2 ? "human2" : "human3";

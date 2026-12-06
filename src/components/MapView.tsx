@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Application, Assets, BitmapText, Container, Graphics, Sprite, Text, Texture } from "pixi.js";
 import { OutlineFilter } from "pixi-filters";
 import { createIsometricGrid, fleePosition, initialMapZoom, screenToTile, tileCenter } from "../game/isometric";
-import { buildingKind, buildingLayout } from "../game/buildings";
+import { buildingKind, buildingLayout, type TerrainKind } from "../game/buildings";
 import { BOT_FOCUS_DURATION, COMBAT_DURATION, FOG_REVEAL_DURATION, INCOME_DURATION, RESOURCE_ARRIVAL, RESOURCE_DURATION, TRANSFORMATION_DURATION, advancePosition, fogRevealAlpha, incomeCoinAmount, incomeCoinCount, incomeCoinProgress, resourceStarProgress, transformationFrame } from "../game/animation";
 import { ROVER_RADIUS, UNIT_DEFINITIONS, type Base, type CombatEvent, type CourierEvent, type PulseEvent, type DeliveryItem, type GameState, type IncomeEvent, type MovementEvent, type ResourceEvent, type Terrain, type Unit, type UnitKind } from "../game/model";
 import { canAttack, canCounterattack, canInfect, isStealthed, canMoveTo, canPromote, canReboot, cityCapacity, cityOccupancy, damage, retaliation, gridDistance, hasCover, hasUnitAction, isExplored, isUnitVisibleTo, nearestVirusDistance, nextGrade, resourceCity, virusWarning } from "../game/rules";
@@ -82,8 +82,18 @@ function promotableUnits(game: GameState): Unit[] {
  * Tappable action icons over a unit (promotion, infect / reboot): follow the tile on phones, but stop growing at
  * about a finger-sized badge, or on a wide desktop map they dwarf the unit itself.
  */
+/**
+ * Badges over units (actions, statuses, items) are sized in tiles and grow with the map. On a desktop (a mouse and a
+ * wide screen) the map is big and nothing needs a finger-sized target, so they are drawn at half size.
+ */
+let badgeScale = 1;
+function updateBadgeScale(screenWidth: number): void {
+  const mouse = typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: fine)").matches);
+  badgeScale = mouse && screenWidth >= 900 ? 0.5 : 1;
+}
+
 function actionIconSize(grid: ReturnType<typeof createIsometricGrid>): number {
-  return Math.max(16, Math.min(grid.tileWidth * 0.9, 44));
+  return Math.max(16, Math.min(grid.tileWidth * 0.9, 44)) * badgeScale;
 }
 
 /** Where the promotion icon of a unit sits: bottom-centre anchor, left of the unit so it does not cover coffee/coin icons. */
@@ -311,6 +321,14 @@ function drawDriedLake(root: Container, x: number, y: number, width: number, hei
   root.addChild(lake);
 }
 
+const TERRAIN_ART: Record<TerrainKind, (art: GameArt, variant: number) => Texture> = {
+  forest: (art) => art.forestObjectA,
+  stumps: (art) => art.stumps,
+  mountain: (art, variant) => (variant ? art.mountainObjectB : art.mountainObjectA),
+  hike: (art) => art.hike,
+  quarry: (art) => art.mine,
+};
+
 function drawTileDetails(
   root: Container,
   grid: ReturnType<typeof createIsometricGrid>,
@@ -325,17 +343,24 @@ function drawTileDetails(
   const { x, y } = tileCenter(grid, tile.x, tile.y);
   const highlighted = Boolean(resourceCity(game, tile));
   const variant = (tile.x * 17 + tile.y * 31 + index * 7) % 2;
-  const object = tile.terrain === "forest"
-    ? (tile.poiClaimed && !tile.poi ? art.stumps : art.forestObjectA)
+  const developed = tile.poiClaimed && !tile.poi;
+  const kind: TerrainKind | null = tile.terrain === "forest"
+    ? (developed ? "stumps" : "forest")
     : tile.terrain === "mountain"
       // A developed mountain is its own picture: the robots' quarry or the Lorgoshki's lit hiking trail.
-      ? (tile.poiClaimed && !tile.poi ? ((tile.harvestedBy ?? game.playerFaction) === "robots" ? art.mine : art.hike) : (variant ? art.mountainObjectB : art.mountainObjectA))
+      ? (developed ? ((tile.harvestedBy ?? game.playerFaction) === "robots" ? "quarry" : "hike") : "mountain")
       : null;
-  if (object) {
-    const sprite = addWorldSprite(root, object, x, y + height * 0.45, width * (tile.terrain === "forest" ? 2 : 1.5), height * 2.7);
-    if (tile.terrain === "forest") sprite.anchor.y = 966 / 1120;
+  if (kind) {
+    const object = TERRAIN_ART[kind](art, variant);
+    // Like a building: the ground under the trees / the mountain's foot is centred on the tile and fills it.
+    const layout = buildingLayout(kind, object, width, height);
+    const sprite = new Sprite(object);
+    sprite.anchor.set(layout.anchorX, layout.anchorY);
+    sprite.position.set(x, y);
+    sprite.scale.set(layout.scale);
     if (tile.terrain === "forest" && variant) sprite.scale.x *= -1;
     if (highlighted) sprite.filters = [outline()];
+    root.addChild(sprite);
   }
   if (tile.geese && !tile.poiClaimed) {
     const geese = addWorldSprite(root, art.geese, x, y, width * 0.85, height * 1.55);
@@ -429,7 +454,7 @@ function drawCaptureBadge(root: Container, grid: ReturnType<typeof createIsometr
   if (!status || (!revealMap && !game.tiles[base.y * game.size + base.x]?.explored && status.faction !== game.playerFaction)) return;
   const { x, y } = tileCenter(grid, base.x, base.y);
   const phase = (base.x * 17 + base.y * 31) * 0.13;
-  const scale = Math.max(14, grid.tileWidth * 0.75);
+  const scale = Math.max(14, grid.tileWidth * 0.75) * badgeScale;
   // Two phases, two badges: "…" while negotiations run, the signed offer (or the layoff stamp) once it is ready.
   const ready = status.readyTurn <= game.turn;
   const robots = status.faction === "robots";
@@ -632,6 +657,7 @@ function drawResourceEffect(root: Container, grid: ReturnType<typeof createIsome
 }
 
 function drawIncomeEffect(root: Container, grid: ReturnType<typeof createIsometricGrid>, active: ActiveIncome, wallet: { x: number; y: number }, now: number, zoom: number): void {
+  if (Number.isNaN(active.started)) return;
   const source = tileCenter(grid, active.event.x, active.event.y);
   const coins = new Graphics();
   for (let i = 0; i < incomeCoinCount(active.event.amount); i++) {
@@ -832,6 +858,7 @@ function drawLatest(
   root.position.set(app.screen.width / 2 + pan.x, app.screen.height / 2 + pan.y);
   root.scale.set(zoom);
   const grid = createIsometricGrid(app.screen.width, app.screen.height, game.size);
+  updateBadgeScale(app.screen.width);
   const city = game.bases.find((base) => base.id === selectedCityId && base.owner !== null);
   if (city) {
     const outline = new Graphics();
@@ -852,20 +879,6 @@ function drawLatest(
   }
   const playerUnit = game.units.find((unit) => unit.id === selectedUnitId && unit.faction === game.playerFaction);
   if (selected) {
-    // While aiming a throw, only the throw targets are lit.
-    const canMove = !city && playerUnit && !playerUnit.moved && !playerUnit.attacked && !overlay.throwTargets?.length;
-    if (canMove) {
-      for (const tile of game.tiles) {
-        if (!canMoveTo(game, playerUnit, tile)) continue;
-        const { x, y } = tileCenter(grid, tile.x, tile.y);
-        const marker = new Graphics();
-        polygon(marker, diamond(x, y, grid.tileWidth * 0.55, grid.tileHeight * 0.55), 0x67efff, 0.45);
-        marker.poly(diamond(x, y, grid.tileWidth * 0.55, grid.tileHeight * 0.55))
-          .stroke({ color: 0x9dffff, width: 1.4 / zoom, alpha: 0.93 });
-        root.addChild(marker);
-      }
-    }
-
     const center = tileCenter(grid, selected.x, selected.y);
     const marker = new Graphics();
     marker.poly(diamond(center.x, center.y, grid.tileWidth * 0.94, grid.tileHeight * 0.94))
@@ -933,6 +946,19 @@ function drawLatest(
       smoke.alpha = frame.flash * 0.85;
     }
   }
+  // Move targets go over the buildings (a tall company must not hide the tile behind it) but under the units.
+  // While aiming a throw, only the throw targets are lit.
+  if (selected && !city && playerUnit && !playerUnit.moved && !playerUnit.attacked && !overlay.throwTargets?.length) {
+    const markers = new Graphics();
+    for (const tile of game.tiles) {
+      if (!canMoveTo(game, playerUnit, tile)) continue;
+      const { x, y } = tileCenter(grid, tile.x, tile.y);
+      polygon(markers, diamond(x, y, grid.tileWidth * 0.55, grid.tileHeight * 0.55), 0x67efff, 0.45);
+      markers.poly(diamond(x, y, grid.tileWidth * 0.55, grid.tileHeight * 0.55))
+        .stroke({ color: 0x9dffff, width: 1.4 / zoom, alpha: 0.93 });
+    }
+    root.addChild(markers);
+  }
   for (const unit of game.units) {
     if (unit.id === selectedUnitId) continue;
     if (fighting.has(unit.id)) continue;
@@ -941,7 +967,7 @@ function drawLatest(
     if (attackable && playerUnit?.kind === "chatbot") {
       // Chatbot target: it would be stunned, not hurt.
       const { x, y, size, tileHeight } = unitPlacement(grid, game, unit);
-      const hint = addWorldSprite(root, art.iconStunned, x + size * 0.38, y - tileHeight * 0.9, Math.max(10, size * 0.4), Math.max(10, size * 0.4));
+      const hint = addWorldSprite(root, art.iconStunned, x + size * 0.38, y - tileHeight * 0.9, Math.max(10, size * 0.4) * badgeScale, Math.max(10, size * 0.4) * badgeScale);
       hint.alpha = 0.55 + Math.sin(performance.now() / 300) * 0.2;
     }
     if (attackable && playerUnit && playerUnit.kind !== "chatbot" && damage(playerUnit, unit, game) >= unit.hp) {
@@ -966,7 +992,7 @@ function drawLatest(
     const { x, y } = tileCenter(grid, coffee.x, coffee.y);
     const phase = (coffee.x * 17 + coffee.y * 31) * 0.13;
     const iconY = y - grid.tileHeight * 2;
-    const icon = addWorldSprite(root, art.icedLatte, x, iconY, grid.tileWidth, grid.tileHeight * 2);
+    const icon = addWorldSprite(root, art.icedLatte, x, iconY, grid.tileWidth * badgeScale, grid.tileHeight * 2 * badgeScale);
     icon.filters = [outline()];
     floatingIcons.push({ sprite: icon, y: iconY, phase, amplitude: 3 / zoom });
   }
@@ -977,7 +1003,7 @@ function drawLatest(
     const { x, y } = tileCenter(grid, visit.x, visit.y);
     const phase = (visit.x * 17 + visit.y * 31) * 0.13;
     const iconY = y - grid.tileHeight * 2;
-    const icon = addWorldSprite(root, art.treasury, x, iconY, grid.tileWidth * 0.65, grid.tileHeight * 1.3);
+    const icon = addWorldSprite(root, art.treasury, x, iconY, grid.tileWidth * 0.65 * badgeScale, grid.tileHeight * 1.3 * badgeScale);
     icon.filters = [outline()];
     floatingIcons.push({ sprite: icon, y: iconY, phase, amplitude: 3 / zoom });
   }
@@ -1002,7 +1028,7 @@ function drawLatest(
     const pending = game.deliveries.some((entry) => entry.unitId === unit.id);
     if (!unit.item && !pending) continue;
     const { x, y, size, tileHeight } = unitPlacement(grid, game, unit, animatedPositions.get(unit.id));
-    const iconSize = Math.max(10, size * 0.4);
+    const iconSize = Math.max(10, size * 0.4) * badgeScale;
     const texture = unit.item ? art[ITEM_ICONS[unit.item]] : art.iconCourier;
     const icon = addWorldSprite(root, texture, x - size * 0.38, y - tileHeight * 0.9, iconSize, iconSize);
     if (pending && !unit.item) icon.alpha = 0.75;
@@ -1012,7 +1038,7 @@ function drawLatest(
     if (unit.stun !== "stunned" || (!revealMap && !isUnitVisibleTo(game, game.playerFaction, unit))) continue;
     if (struck.has(unit.id)) continue;
     const { x, y, size, tileHeight } = unitPlacement(grid, game, unit, animatedPositions.get(unit.id));
-    const iconSize = Math.max(10, size * 0.45);
+    const iconSize = Math.max(10, size * 0.45) * badgeScale;
     const iconY = y - tileHeight * 0.95;
     const icon = addWorldSprite(root, art.iconStunned, x + size * 0.38, iconY, iconSize, iconSize);
     floatingIcons.push({ sprite: icon, y: iconY, phase: (unit.x * 5 + unit.y * 3) * 0.4, amplitude: 2 / zoom });
@@ -1036,7 +1062,7 @@ function drawLatest(
     const distance = nearestVirusDistance(game, unit);
     if (!virusWarning(game, unit) && distance === null) continue;
     const { x, y, size, tileHeight } = unitPlacement(grid, game, unit, animatedPositions.get(unit.id));
-    const iconSize = Math.max(10, size * 0.42);
+    const iconSize = Math.max(10, size * 0.42) * badgeScale;
     const iconX = x + size * 0.36, iconY = y - tileHeight * 1.55;
     if (virusWarning(game, unit)) addWorldSprite(root, art.iconVirusWarning, iconX, iconY, iconSize, iconSize);
     if (distance !== null) {
@@ -1486,7 +1512,9 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
   useEffect(() => {
     const incoming = incomeEvents.filter((event) => event.id > lastIncomeIdRef.current);
     if (incoming.length) {
-      activeIncomeRef.current.push(...incoming.map((event) => ({ event, started: performance.now(), arrived: 0 })));
+      // The clock starts on the first animation frame, not now: the state update that brings the event takes a while,
+      // and the coins would otherwise appear halfway and jerk forward.
+      activeIncomeRef.current.push(...incoming.map((event) => ({ event, started: Number.NaN, arrived: 0 })));
       lastIncomeIdRef.current = incoming[incoming.length - 1].id;
     }
   }, [incomeEvents]);
@@ -1926,6 +1954,7 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
         return false;
       });
       for (const entry of activeIncomeRef.current) {
+        if (Number.isNaN(entry.started)) entry.started = now;
         const count = incomeCoinCount(entry.event.amount);
         while (entry.arrived < count && incomeCoinProgress(now - entry.started, entry.arrived) >= 1) {
           incomeArrivedRef.current(entry.event.id, incomeCoinAmount(entry.event.amount, entry.arrived), entry.arrived === count - 1);

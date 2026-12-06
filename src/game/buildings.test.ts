@@ -7,10 +7,12 @@ import { createGame } from "./rules";
 const sizes = {
   garage: [512, 474], human1: [512, 414], human2: [449, 512], human3: [227, 512],
   robot1: [512, 461], robot2: [455, 512], robot3: [229, 512], coffee: [256, 256],
+  forest: [1405, 1120], stumps: [1405, 1120], mountain: [512, 384], hike: [512, 384], quarry: [1448, 1086],
 } as const;
 const files = {
   garage: "city-garage", human1: "city-human-1", human2: "city-human-2", human3: "city-human-3",
   robot1: "city-robot-1", robot2: "city-robot-2", robot3: "city-robot-3", coffee: "poi-coffee",
+  forest: "forest-complete", stumps: "forest-stumps-matched", mountain: "mountain-complete", hike: "mountain-hike", quarry: "mountain-quarry",
 } as const;
 
 describe("building footprint layout", () => {

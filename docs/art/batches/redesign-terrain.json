@@ -20,7 +20,8 @@
       "id": "meadow-b",
       "file": "world/meadow-b.png",
       "kind": "tile",
-      "prompt": "Short meadow grass, fresh green, a few tiny yellow flowers and small lighter grass tufts."
+      "prompt": "Short meadow grass, fresh green, a few tiny yellow flowers and small lighter grass tufts.",
+      "edgesLike": "meadow-a-1"
     },
     {
       "id": "forest-a",
@@ -56,7 +57,9 @@
       "id": "water-b",
       "file": "world/water-b.png",
       "kind": "tile",
-      "prompt": "Clear sea water, bright turquoise-blue, slightly deeper tone, a few simple white foam ripples."
+      "prompt": "Clear sea water, bright turquoise-blue, slightly deeper tone, a few simple white foam ripples.",
+      "edgesLike": "water-a-1",
+      "colorLike": "water-a-1"
     },
     {
       "id": "forest-complete",
