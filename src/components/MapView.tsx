@@ -63,10 +63,18 @@ function promotableUnits(game: GameState): Unit[] {
     && canPromote(game, unit));
 }
 
+/**
+ * Tappable action icons over a unit (promotion, infect / reboot): follow the tile on phones, but stop growing at
+ * about a finger-sized badge, or on a wide desktop map they dwarf the unit itself.
+ */
+function actionIconSize(grid: ReturnType<typeof createIsometricGrid>): number {
+  return Math.max(16, Math.min(grid.tileWidth * 0.9, 44));
+}
+
 /** Where the promotion icon of a unit sits: bottom-centre anchor, left of the unit so it does not cover coffee/coin icons. */
 function promoteIconFrame(grid: ReturnType<typeof createIsometricGrid>, game: GameState, unit: Unit): { x: number; y: number; width: number; height: number } {
   const { x, y } = unitPlacement(grid, game, unit);
-  const size = Math.max(16, grid.tileWidth * 0.9);
+  const size = actionIconSize(grid);
   return { x: x - grid.tileWidth * 0.42, y: y - grid.tileHeight * 2.3, width: size, height: size };
 }
 
@@ -79,7 +87,7 @@ function cableActionUnits(game: GameState): Array<{ unit: Unit; action: "INFECT"
 
 function cableActionFrame(grid: ReturnType<typeof createIsometricGrid>, game: GameState, unit: Unit): { x: number; y: number; width: number; height: number } {
   const { x, y } = unitPlacement(grid, game, unit);
-  const size = Math.max(16, grid.tileWidth * 0.85);
+  const size = actionIconSize(grid);
   return { x: x + grid.tileWidth * 0.42, y: y - grid.tileHeight * 2.3, width: size, height: size };
 }
 
@@ -441,6 +449,9 @@ function unitPlacement(
   };
 }
 
+/** Unit sprite height in tile heights: a unit stays below a company building. */
+const UNIT_HEIGHT = 1.3;
+
 function drawUnit(
   root: Container,
   grid: ReturnType<typeof createIsometricGrid>,
@@ -460,7 +471,7 @@ function drawUnit(
   const character = new Sprite(getUnitTexture(art, unit));
   character.anchor.set(0.5, unitAnchorY(unit));
   character.position.set(x, y);
-  fitSprite(character, size * 0.66, unitTileHeight * 1.54);
+  fitSprite(character, size * 0.66, unitTileHeight * UNIT_HEIGHT);
   const canAct = unit.faction === game.playerFaction && hasUnitAction(game, unit);
   if (attackable) character.tint = 0xff5555;
   else if (unit.faction === game.playerFaction && !canAct) character.tint = 0x888888;
@@ -476,7 +487,9 @@ function drawUnit(
   }
   const characterDetails = new Graphics();
   characterDetails.ellipse(x, y, size * 0.33, unitTileHeight * 0.15)
-    .fill({ color: 0x13263a, alpha: 0.45 });
+    .fill({ color: 0x13263a, alpha: 0.45 })
+    // Side ring in the territory border colours (own yellow, rival red): tells sides apart on a small tile.
+    .stroke({ color: unit.faction === game.playerFaction ? 0xffe26e : 0xff5555, alpha: 0.9, width: Math.max(1.5, size * 0.05) });
 
   const isHuman = unit.faction === game.playerFaction;
   root.addChild(characterDetails);
@@ -508,7 +521,7 @@ function drawUnit(
   root.addChild(pill, hpText);
   if (showShield && hasCover(game, unit)) {
     const shield = new Graphics();
-    const sx = x + size * 0.47, sy = y - unitTileHeight * 1.65;
+    const sx = x + size * 0.47, sy = y - unitTileHeight * (UNIT_HEIGHT + 0.11);
     const s = Math.max(2.5, size * 0.14);
     shield.poly([sx - s, sy - s * 0.7, sx + s, sy - s * 0.7, sx + s * 0.8, sy + s * 0.5, sx, sy + s, sx - s * 0.8, sy + s * 0.5])
       .fill(0x469fe0).stroke({ color: 0xffffff, width: Math.max(1, size * 0.04) });

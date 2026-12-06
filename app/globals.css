@@ -51,16 +51,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   background: radial-gradient(ellipse at 68% 43%, #252a1f 0, transparent 37%), linear-gradient(115deg, #121713 5%, #191d16 65%, #141815);
 }
 
-.landing-grid {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  opacity: .14;
-  background-image: linear-gradient(#777b6e 1px, transparent 1px), linear-gradient(90deg, #777b6e 1px, transparent 1px);
-  background-size: 54px 54px;
-  mask-image: linear-gradient(100deg, transparent, black 68%, transparent);
-  pointer-events: none;
-}
 
 .topline, .landing-footer, .game-header, .game-footer {
   display: flex;
@@ -106,7 +96,40 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   padding: 70px 0;
 }
 
-.hero-copy { max-width: 540px; }
+.hero-copy { max-width: 540px; min-width: 0; }
+
+/* Start screen: a small patch of the real map under the title (LandingDiorama.tsx). */
+.landing-diorama { position: relative; width: min(100%, 470px); aspect-ratio: 3 / 2.55; margin-top: clamp(10px, 3vh, 34px); }
+.landing-diorama img { position: absolute; display: block; height: auto; pointer-events: none; user-select: none; }
+.diorama-tile { transform: translate(-50%, -50%); }
+.diorama-object { transform: translate(-50%, -100%); filter: drop-shadow(4px 6px 5px #0006); }
+.diorama-cloud { z-index: 9; top: 2%; left: 64%; width: 34%; opacity: .9; animation: diorama-cloud 9s ease-in-out infinite alternate; }
+@keyframes diorama-cloud { from { transform: translate(0, 0); } to { transform: translate(-14%, 6%); } }
+@media (prefers-reduced-motion: reduce) { .diorama-cloud { animation: none; } }
+@media (max-width: 720px) {
+  .hero-copy { display: grid; justify-items: center; text-align: center; max-width: none; }
+  .hero-copy h1 { justify-self: start; text-align: left; }
+  /* On a phone the patch takes what the setup card leaves: about a fifth of the height. */
+  .landing-diorama { width: min(100%, 360px, calc(22dvh * 3 / 2.55)); margin-top: 4px; }
+}
+@media (max-height: 700px) and (max-width: 720px) {
+  .landing-diorama { width: min(100%, 360px, calc(13dvh * 3 / 2.55)); margin-top: 0; }
+  .hero h1 { font-size: 34px; }
+  .setup-card h2 { margin: 4px 0 8px; font-size: 18px; }
+  .map-size-option { min-height: 44px; }
+  .setup-row.map-size-row { margin-top: 4px; padding-bottom: 8px; }
+}
+
+/* Map size: three segments instead of a dropdown. */
+.setup-row.map-size-row { display: grid; justify-content: stretch; align-items: stretch; gap: 8px; padding-bottom: 12px; }
+.map-size-label { color: #93988a; font: 9px var(--mono); letter-spacing: .075em; }
+.map-size-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.map-size-option { min-height: 44px; display: grid; place-content: center; gap: 3px; border: 1px solid #3a3f35; background: #171b16; cursor: pointer; }
+.map-size-option strong { color: #e8e4d8; font: 600 12px var(--display); }
+.map-size-option small { color: #82877b; font: 8px var(--mono); letter-spacing: .04em; text-transform: uppercase; }
+.map-size-option:hover { border-color: #666953; }
+.map-size-option.active { border-color: #b69048; background: #29241a; }
+.map-size-option.active strong { color: var(--amber); }
 .eyebrow, .card-kicker, .mini-label, .section-title, .recruit-heading,
 .progress-copy, .tech-button, .end-turn-button, .landing-footer, .map-legend, .map-tip,
 .game-footer {
@@ -140,25 +163,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   letter-spacing: -.07em;
 }
 
-.intro {
-  max-width: 410px;
-  margin: 25px 0 0;
-  color: #a5a799;
-  font-size: 15px;
-  line-height: 1.8;
-}
 
-.hero-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 21px;
-  margin-top: 37px;
-  color: #888d7e;
-  font: 9px var(--mono);
-}
 
-.hero-stats > span { display: grid; gap: 7px; }
-.hero-stats strong { color: #e8c878; font: 500 16px var(--display); }
 
 .setup-card {
   width: 100%;
@@ -200,7 +206,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .faction-option:hover { border-color: #666953; background: #1d221c; }
 .faction-option.active.human { border-color: #b69048; background: #29241a; }
 .faction-option.active.machine { border-color: #63877e; background: #1d2724; }
-.faction-emoji { font-size: 24px; }
+.faction-face { width: 40px; height: 40px; flex-shrink: 0; object-fit: cover; object-position: top; border-radius: 50%; background: #2a2f27; }
 .faction-label { display: grid; flex: 1; gap: 4px; }
 .faction-label strong { color: #e8e4d8; font: 600 13px var(--display); }
 .faction-label small { color: #82877b; font: 8px var(--mono); letter-spacing: .045em; }
@@ -540,9 +546,6 @@ kbd { padding: 3px 6px; border: 1px solid #464a3d; color: #c9b57a; font: inherit
   .hero { min-height: unset; padding: 65px 0 42px; grid-template-columns: 1fr; gap: 35px; }
   .hero-copy { max-width: 500px; }
   .hero h1 { font-size: clamp(53px, 12vw, 74px); }
-  .intro { margin-top: 18px; font-size: 13px; }
-  .hero-stats { gap: 16px; margin-top: 24px; }
-  .hero-stats > span { font-size: 7px; }
   .setup-card { max-width: 470px; padding: 21px 19px 17px; }
   .install-area { margin-top: 10px; }
   .install-button { min-height: 36px; font-size: 8px; }
@@ -901,17 +904,13 @@ html:has(.rules-page), body:has(.rules-page) {
   .hero { padding: 10px 0; gap: 12px; }
   .hero h1 { font-size: clamp(37px, 9vw, 56px); }
   .eyebrow { margin-bottom: 8px; font-size: 7px; }
-  .intro { margin-top: 8px; font-size: 11px; line-height: 1.4; }
-  .hero-stats { gap: 9px; margin-top: 10px; font-size: 6px; }
-  .hero-stats > span { gap: 3px; }
-  .hero-stats strong { font-size: 11px; }
   .setup-card { max-width: 470px; padding: 12px; }
   .install-area { margin-top: 9px; }
   .install-button { min-height: 36px; font-size: 7px; }
   .setup-card h2 { margin: 10px 0; font-size: 18px; }
   .faction-options { gap: 5px; }
   .faction-option { min-height: 48px; padding: 6px 9px; }
-  .faction-emoji { font-size: 19px; }
+  .faction-face { width: 34px; height: 34px; }
   .faction-label strong { font-size: 11px; }
   .faction-label small { font-size: 6px; }
   .setup-row { min-height: 36px; }
@@ -973,8 +972,6 @@ html:has(.rules-page), body:has(.rules-page) {
   .landing { padding-top: 6px; padding-bottom: 6px; }
   .hero { padding: 4px 0; gap: 12px; }
   .hero h1 { font-size: clamp(34px, 6vh, 48px); }
-  .intro { margin-top: 6px; font-size: 10px; line-height: 1.35; }
-  .hero-stats { margin-top: 7px; }
   .setup-card { padding: 10px 14px; }
   .setup-card h2 { margin: 7px 0; }
   .faction-option { min-height: 40px; }
@@ -990,7 +987,6 @@ html:has(.rules-page), body:has(.rules-page) {
 }
 
 @media (max-width: 500px) and (max-height: 620px) {
-  .hero-stats, .intro { display: none; }
   .hero h1 { font-size: 30px; }
   .setup-note { display: none; }
 }
