@@ -12,7 +12,10 @@ import { makeStore, resetState, setError, syncState, type AppDispatch, type Root
 import MapView from "./MapView";
 import TechnologyTree from "./TechnologyTree";
 import RulesContent from "./RulesContent";
+import LandingDiorama from "./LandingDiorama";
 import CaptureMinigame, { type CaptureAttempt } from "./CaptureMinigame";
+import TutorialCoach from "./TutorialCoach";
+import { currentTutorialStep } from "../game/tutorial";
 
 /** Courier item texts (nested maps do not fit TEXT's flat string record). */
 const COURIER_TEXT = {
@@ -42,10 +45,8 @@ type BeforeInstallPromptEvent = Event & {
 
 const TEXT: Record<Language, Record<string, string>> = {
   en: {
-    strategy: "A BRIGHT 4X STRATEGY",
-    intro: "Build your company, explore a vivid world, gather resources, and meet the rival robots.", newGame: "NEW GAME",
     chooseFaction: "Choose your team", lorgoshki: "Lorgoshki", robots: "Robots", mapSize: "MAP SIZE",
-    quick: "Quick", career: "Career", large: "Large", start: "START GAME", local: "World and rival are generated locally.",
+    quick: "Quick", career: "Career", large: "Large", start: "START GAME",
     installApp: "INSTALL APP", installHelp: "On iPhone/iPad, use Share → Add to Home Screen. Otherwise, open the browser menu and choose Install app or Add to Home screen.",
     resume: "RESUME GAME", saveError: "Unable to access the saved game in this browser.", invalidSave: "The saved game is invalid or from an unsupported version.",
     turn: "TURN", yourTurn: "YOUR TURN", opponentTurn: "OPPONENT'S TURN", leave: "EXIT", yourTeam: "YOUR TEAM", rival: "RIVAL ROBOTS",
@@ -83,6 +84,9 @@ const TEXT: Record<Language, Record<string, string>> = {
     resourceProgress: "PROGRESS", resourceAlternative: "TOKENS INSTEAD",
     aiFallback: "Unable to complete that action. Check the unit's range, terrain, and token cost.",
     playerCount: "COMPANIES", army: "UNITS", income: "INCOME",
+    tutorialOfferTitle: "First day on the job?", tutorialOfferText: "A short scripted game teaches the basics: moving, fighting, takeovers, technologies and your side's tricks. About five minutes.",
+    tutorialYes: "YES, ONBOARD ME", tutorialNo: "STRAIGHT TO WORK", tutorialButton: "Tutorial", tutorialForLorgo: "Tutorial for the Lorgoshki", tutorialForRobots: "Tutorial for the Robots",
+    tutorialWonTitle: "Probation passed", tutorialWonText: "You know the basics. The real market is tougher: the rival plays on its own now.", tutorialPlay: "PLAY A REAL GAME",
     welcomeTitle: "Your mission, should HR approve", welcomeText: "Explore, collect resources and grow your companies. Capture the rival's last company to win. Keep your team alive: even robots dislike surprise layoffs.",
     startupTitle: "UNCLAIMED STARTUP", startupDetail: "An independent garage startup. Move a unit here, survive until the next turn, then accept the offer or perform a layoff to take it over.",
     enemyCompany: "RIVAL COMPANY", enemyCompanyDetail: "The rival owns this company. Defeat any defender, then hold it until the next turn to take it over.",
@@ -131,10 +135,8 @@ const TEXT: Record<Language, Record<string, string>> = {
     socialRobotText: "Your chatbot stuns an enemy within 2 tiles — no damage, it just skips a turn. Your framework strikes any tile within 3, fog included: full damage in the centre, less around it, and −1 XP to every enemy hit. Keep both out of melee: 6 HP.",
   },
   ru: {
-    strategy: "ЯРКАЯ СТРАТЕГИЯ 4X",
-    intro: "Развивай компанию, исследуй красочный мир, собирай ресурсы и встречай роботов-соперников.", newGame: "НОВАЯ ИГРА",
     chooseFaction: "Выбери команду", lorgoshki: "Лоргошки", robots: "Роботы", mapSize: "РАЗМЕР КАРТЫ",
-    quick: "Быстрая", career: "Карьера", large: "Большая", start: "НАЧАТЬ ИГРУ", local: "Мир и соперник создаются локально.",
+    quick: "Быстрая", career: "Карьера", large: "Большая", start: "НАЧАТЬ ИГРУ",
     installApp: "УСТАНОВИТЬ ПРИЛОЖЕНИЕ", installHelp: "На iPhone/iPad нажми «Поделиться» → «На экран Домой». В других браузерах открой меню и выбери «Установить приложение» или «Добавить на главный экран».",
     resume: "ПРОДОЛЖИТЬ ИГРУ", saveError: "Не удалось получить доступ к сохранению в браузере.", invalidSave: "Сохранение повреждено или создано неподдерживаемой версией.",
     turn: "ХОД", yourTurn: "ТВОЯ ОЧЕРЕДЬ", opponentTurn: "ХОД СОПЕРНИКА", leave: "ВЫЙТИ", yourTeam: "ТВОЯ КОМАНДА", rival: "РОБОТЫ-СОПЕРНИКИ",
@@ -172,6 +174,9 @@ const TEXT: Record<Language, Record<string, string>> = {
     resourceProgress: "ПРОГРЕСС", resourceAlternative: "ВМЕСТО ПРОГРЕССА",
     aiFallback: "Не удалось выполнить действие. Проверь дальность, тип местности и стоимость в токенах.",
     playerCount: "КОМПАНИИ", army: "ЮНИТЫ", income: "ДОХОД",
+    tutorialOfferTitle: "Первый рабочий день?", tutorialOfferText: "Короткая скриптованная партия научит основам: ходить, драться, захватывать компании, изучать технологии и пользоваться фишками своей стороны. Минут пять.",
+    tutorialYes: "ДА, ОНБОРДИНГ", tutorialNo: "СРАЗУ В РАБОТУ", tutorialButton: "Обучение", tutorialForLorgo: "Обучение за Лоргошек", tutorialForRobots: "Обучение за Роботов",
+    tutorialWonTitle: "Испытательный срок пройден", tutorialWonText: "Основы ты знаешь. Настоящий рынок жёстче: дальше соперник играет сам.", tutorialPlay: "НАСТОЯЩАЯ ИГРА",
     welcomeTitle: "Твоя миссия, если HR одобрит", welcomeText: "Исследуй мир, собирай ресурсы и развивай компании. Захвати последнюю компанию соперника, чтобы победить. Береги команду: даже роботы не любят внезапные сокращения.",
     startupTitle: "СВОБОДНЫЙ СТАРТАП", startupDetail: "Независимый стартап в гараже. Поставь сюда юнита, продержись до следующего хода и прими оффер или проведи сокращение, чтобы захватить компанию.",
     enemyCompany: "КОМПАНИЯ СОПЕРНИКА", enemyCompanyDetail: "Эта компания принадлежит сопернику. Победи защитника и удерживай компанию до следующего хода, чтобы её захватить.",
@@ -225,6 +230,8 @@ const UNIT_NAMES: Record<Language, Partial<Record<UnitKind, string>>> = { en: UN
 
 /** One-time explanation cards. Stored outside the game state so they never affect determinism. */
 const INTROS_KEY = "lorgoshock-intros";
+/** Set once the "take the tutorial?" question has been asked: it is offered on the very first game only. */
+const TUTORIAL_OFFERED_KEY = "lorgoshock-tutorial-offered";
 
 function createSeed(): string {
   return Math.random().toString(36).slice(2, 8).toUpperCase();
@@ -299,6 +306,7 @@ function GameApp() {
     setNotices((previous) => previous.filter((notice) => notice.id !== id));
   }, []);
   const [welcome, setWelcome] = useState(false);
+  const [tutorialOffer, setTutorialOffer] = useState(false);
   const [intro, setIntro] = useState<"grades" | "cables" | "delivery" | "social" | "capture" | null>(null);
   const [captureGame, setCaptureGame] = useState<CaptureAttempt | null>(null);
   const startingRef = useRef(false);
@@ -407,7 +415,10 @@ function GameApp() {
           startingRef.current = false;
         }
         try {
-          if (state.status === "running") {
+          // The tutorial never overwrites the real saved game.
+          if (state.tutorial) {
+            // nothing to save
+          } else if (state.status === "running") {
             window.localStorage.setItem(SAVE_KEY, JSON.stringify(state));
             setSavedGame(state);
           } else {
@@ -560,8 +571,7 @@ function GameApp() {
     workerRef.current.postMessage(command);
   };
 
-  const startGame = () => {
-    const safeSeed = createSeed();
+  const resetForNewGame = () => {
     setCombatEvents([]);
     setResourceEvents([]);
     setIncomeEvents([]);
@@ -575,8 +585,42 @@ function GameApp() {
     setSelectedCityId(null);
     setSelectedResource(null);
     setPanel(null);
+  };
+
+  const markTutorialOffered = () => {
+    try {
+      window.localStorage.setItem(TUTORIAL_OFFERED_KEY, "1");
+    } catch {
+      // Without storage the question may come back next time; harmless.
+    }
+  };
+
+  const startGame = (skipOffer = false) => {
+    let offered = true;
+    try {
+      offered = window.localStorage.getItem(TUTORIAL_OFFERED_KEY) === "1";
+    } catch {
+      offered = true;
+    }
+    // The very first game asks whether to take the tutorial; after that, never again (the "?" button stays).
+    if (!skipOffer && !offered) {
+      markTutorialOffered();
+      setTutorialOffer(true);
+      return;
+    }
+    setTutorialOffer(false);
+    const safeSeed = createSeed();
+    resetForNewGame();
     window.history.replaceState({}, "", `${window.location.pathname}?seed=${encodeURIComponent(safeSeed)}&faction=${faction}&map=${mapSize}`);
     send({ type: "START", seed: safeSeed, size: mapSize, faction });
+  };
+
+  const startTutorial = (tutorialFaction: Faction) => {
+    markTutorialOffered();
+    setTutorialOffer(false);
+    resetForNewGame();
+    window.history.replaceState({}, "", window.location.pathname);
+    send({ type: "START_TUTORIAL", faction: tutorialFaction });
   };
 
   const installApp = async () => {
@@ -629,7 +673,7 @@ function GameApp() {
   const firstCapture = Boolean(game && game.bases.some((base) => base.capture?.faction === game.playerFaction && base.capture.readyTurn <= game.turn));
   const pendingIntro = firstExperience ? "grades" : firstCable ? "cables" : firstDelivery ? "delivery" : firstSocial ? "social" : firstCapture ? "capture" : null;
   useEffect(() => {
-    if (!pendingIntro || welcome || intro) return;
+    if (!pendingIntro || welcome || intro || game?.tutorial) return;
     for (const key of ["grades", "cables", "delivery", "social", "capture"] as const) {
       if ((key === "grades" && !firstExperience) || (key === "cables" && !firstCable) || (key === "delivery" && !firstDelivery) || (key === "social" && !firstSocial) || (key === "capture" && !firstCapture)) continue;
       try {
@@ -643,7 +687,7 @@ function GameApp() {
       setIntro(key);
       return;
     }
-  }, [pendingIntro, firstExperience, firstCable, firstDelivery, firstSocial, firstCapture, welcome, intro]);
+  }, [pendingIntro, firstExperience, firstCable, firstDelivery, firstSocial, firstCapture, welcome, intro, game?.tutorial]);
   // A new selection closes the order card and leaves throw targeting.
   useEffect(() => { setOrderOpen(false); setThrowMode(false); setStrikeMode(false); setPendingStrike(null); }, [selectedId]);
   const courierUnit = game && selectedUnit && game.playerFaction === "lorgoshki" && selectedUnit.faction === game.playerFaction && selectedUnit.kind !== "virus" ? selectedUnit : undefined;
@@ -651,7 +695,12 @@ function GameApp() {
   const strikeUnit = game && selectedUnit && selectedUnit.faction === game.playerFaction && selectedUnit.kind === "framework" ? selectedUnit : undefined;
   const strikeRange = useMemo(() => (game && strikeUnit && strikeMode ? strikeTargets(game, strikeUnit) : []), [game, strikeUnit, strikeMode]);
   const strikeZone = useMemo(() => (game && strikeMode && pendingStrike ? { center: pendingStrike, cells: strikeArea(game, pendingStrike) } : undefined), [game, strikeMode, pendingStrike]);
-  const mapOverlay = useMemo(() => ({ roverZones: orderOpen, throwTargets: courierTargets, strikeRange, strikeZone }), [orderOpen, courierTargets, strikeRange, strikeZone]);
+  const tutorialStep = game ? currentTutorialStep(game) : null;
+  const tutorialTile = !replaying && game?.status === "running" ? tutorialStep?.target?.tile : undefined;
+  /** " tutorial-target" on the UI element the coach points at. */
+  const tut = (id: string) => (!replaying && tutorialStep?.target?.ui === id ? " tutorial-target" : "");
+  const tutorialBranch = tutorialStep?.expect?.type === "RESEARCH" ? (tutorialStep.expect as { branch?: number }).branch : undefined;
+  const mapOverlay = useMemo(() => ({ roverZones: orderOpen, throwTargets: courierTargets, strikeRange, strikeZone, tutorialTile }), [orderOpen, courierTargets, strikeRange, strikeZone, tutorialTile]);
   const orderLock = (item: DeliveryItem): string | null => {
     if (!game || !courierUnit) return null;
     if (!isDeliveryUnlocked(game, item)) return `${text.requires}: ${TECHNOLOGIES[language].lorgoshki[1].name} ${DELIVERY_ITEMS[item].unlockTech?.level}`;
@@ -808,7 +857,6 @@ function GameApp() {
   if (!game) {
     return (
       <main className="landing">
-        <div className="landing-grid" />
         <header className="topline">
           <div className="topline-brand">
             <img className="brand-mark" src="./icon-512.png" alt="" />
@@ -818,25 +866,33 @@ function GameApp() {
         </header>
         <section className="hero">
           <div className="hero-copy">
-            <div className="eyebrow"><span className="eyebrow-line" /> {text.strategy}</div>
             <h1>Lorgoshock<span>:</span><br /><em>Open to Work</em></h1>
-            <p className="intro">{text.intro}</p>
-            <div className="hero-stats"><span><strong>4X</strong> explore and expand</span><span><strong>24×24</strong> maximum map</span></div>
+            <LandingDiorama />
           </div>
           <div className="setup-column">
             <div className="setup-card">
-              <div className="card-kicker">{text.newGame}<span>01 — SETUP</span></div>
               <h2>{text.chooseFaction}</h2>
               <div className="faction-options">
                 <button className={`faction-option ${faction === "lorgoshki" ? "active human" : ""}`} onClick={() => setFaction("lorgoshki")} type="button">
-                  <span className="faction-emoji">👾</span><span className="faction-label"><strong>{text.lorgoshki}</strong><small>ALIENS · IDEAS · GEESE</small></span><span className="radio-dot" />
+                  <img className="faction-face" src="game-art/world/face-lorgo.png" alt="" /><span className="faction-label"><strong>{text.lorgoshki}</strong><small>ALIENS · IDEAS · GEESE</small></span><span className="radio-dot" />
                 </button>
                 <button className={`faction-option ${faction === "robots" ? "active machine" : ""}`} onClick={() => setFaction("robots")} type="button">
-                  <span className="faction-emoji">🤖</span><span className="faction-label"><strong>{text.robots}</strong><small>LITHIUM · SERVERS · ALGORITHMS</small></span><span className="radio-dot" />
+                  <img className="faction-face" src="game-art/world/face-robot.png" alt="" /><span className="faction-label"><strong>{text.robots}</strong><small>LITHIUM · SERVERS · ALGORITHMS</small></span><span className="radio-dot" />
                 </button>
               </div>
-              <div className="setup-row"><label htmlFor="map-size">{text.mapSize}</label><select id="map-size" value={mapSize} onChange={(event) => setMapSize(Number(event.target.value))}>{MAP_SIZES.map((size) => <option value={size} key={size}>{size} × {size} · {size === 8 ? text.quick : size === 16 ? text.career : text.large}</option>)}</select></div>
-              <button type="button" className="launch-button" onClick={startGame}><span>{text.start}</span><span>↗</span></button>
+              <div className="setup-row map-size-row">
+                <span className="map-size-label" id="map-size-label">{text.mapSize}</span>
+                <div className="map-size-options" role="radiogroup" aria-labelledby="map-size-label">
+                  {MAP_SIZES.map((size) => <button type="button" role="radio" aria-checked={mapSize === size} key={size}
+                    className={`map-size-option${mapSize === size ? " active" : ""}`} onClick={() => setMapSize(size)}>
+                    <strong>{size}×{size}</strong><small>{size === 8 ? text.quick : size === 16 ? text.career : text.large}</small>
+                  </button>)}
+                </div>
+              </div>
+              <div className="launch-row">
+                <button type="button" className="launch-button" onClick={() => startGame()}><span>{text.start}</span><span>↗</span></button>
+                <button type="button" className="tutorial-button" onClick={() => setTutorialOffer(true)} aria-label={faction === "robots" ? text.tutorialForRobots : text.tutorialForLorgo} title={text.tutorialButton}>?</button>
+              </div>
               {savedGame && <button type="button" className="launch-button resume-button" onClick={() => {
                 window.history.replaceState({}, "", window.location.pathname);
                 setCombatEvents([]);
@@ -848,7 +904,6 @@ function GameApp() {
                 send({ type: "RESUME", state: savedGame });
               }}><span>{text.resume}</span><span>↗</span></button>}
               {storageError && <p role="alert">{text[storageError]}</p>}
-              <p className="setup-note">{text.local}</p>
             </div>
             {!isInstalled && <div className="install-area">
               <button type="button" className="install-button" onClick={installApp}>
@@ -858,6 +913,13 @@ function GameApp() {
             </div>}
           </div>
         </section>
+        {tutorialOffer && <div className="modal-backdrop tutorial-offer-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="tutorial-offer-title">
+          <img className="tutorial-offer-face" src={`game-art/world/face-${faction === "robots" ? "robot" : "lorgo"}.png`} alt="" />
+          <h2 id="tutorial-offer-title">{text.tutorialOfferTitle}</h2>
+          <p>{faction === "robots" ? text.tutorialForRobots : text.tutorialForLorgo}. {text.tutorialOfferText}</p>
+          <button className="launch-button" type="button" onClick={() => startTutorial(faction)}><span>{text.tutorialYes}</span><span>↗</span></button>
+          <button className="launch-button resume-button" type="button" onClick={() => startGame(true)}><span>{text.tutorialNo}</span><span>↗</span></button>
+        </section></div>}
         <footer className="landing-footer"><span>{language === "ru" ? "Вдохновлено " : "Inspired by "}<a href="https://polytopia.io/" target="_blank" rel="noopener noreferrer">The Battle of Polytopia</a></span></footer>
       </main>
     );
@@ -880,10 +942,11 @@ function GameApp() {
       {storageError && <div className="save-warning" role="alert">{text[storageError]}</div>}
       <section className="game-layout">
         <div className="map-column">
-          <label className="fog-toggle" title={text.revealMapHint}>
+          {!game.tutorial && <label className="fog-toggle" title={text.revealMapHint}>
             <span>DEBUG · {text.revealMap}</span>
             <input type="checkbox" role="switch" checked={revealMap} onChange={(event) => setRevealMap(event.target.checked)} aria-label={text.revealMapHint} />
-          </label>
+          </label>}
+          <TutorialCoach game={game} language={language} disabled={replaying} onNext={() => send({ type: "TUTORIAL_NEXT" })} onExit={clearGame} />
           <MapView game={game} selected={selectedUnit ? { x: selectedUnit.x, y: selectedUnit.y } : selectedPosition} selectedUnitId={selectedId} selectedCityId={resourceCity?.id ?? (!selectedUnit && inspectedBase?.owner === game.botFaction ? inspectedBase.id : null)} language={language} revealMap={revealMap} combatEvents={combatEvents} resourceEvents={resourceEvents} incomeEvents={incomeEvents} movementEvents={movementEvents} courierEvents={courierEvents} overlay={mapOverlay} focusTarget={focusTarget} onFocusArrived={focusArrived} onIncomeArrived={incomeArrived} onResourceArrived={resourceArrived} onAnimationsFinished={animationsFinished} onTileClick={selectTile} onSelectCoffee={(unitId) => { setSelectedCoffeeId(unitId); setSelectedId(null); setSelectedPosition(null); setSelectedCityId(null); setSelectedResource(null); setPanel(null); }} onCapture={openCapture} onCollectCoins={(unitId) => send({ type: "COLLECT_COINS", unitId })} onPromote={(unitId) => send({ type: "PROMOTE", unitId })} onUnitAction={(unitId, action) => send({ type: action, unitId })} />
           <div className="map-legend"><span><i className="legend-human" />{text.yourTeam}</span><span><i className="legend-enemy" />{text.rival}</span><span><i className="legend-neutral" />{text.neutral}</span><span><i className="legend-fog" />{text.fog}</span></div>
           <div className="map-tip">{text.tip}</div>
@@ -903,7 +966,7 @@ function GameApp() {
               {availableRecruit.map((kind) => {
                 const cost = hireCost(game, game.playerFaction, kind);
                 const locked = lockReason(kind);
-                return <button type="button" className={`context-option${locked ? " locked-option" : ""}`} key={kind} aria-label={`${unitName(kind)} · ${locked ?? `${cost} ${text.tokens}`}`}
+                return <button type="button" className={`context-option${locked ? " locked-option" : ""}${tut(`hire:${kind}`)}`} key={kind} aria-label={`${unitName(kind)} · ${locked ?? `${cost} ${text.tokens}`}`}
                   disabled={Boolean(locked) || displayedTokens < cost || cityRecruitLimitReached || cityOccupied || Boolean(resourceCity.capture)}
                   onClick={() => send({ type: "HIRE", baseId: resourceCity.id, kind })}>
                   <img src={unitPortraitPath({ kind, gender: "female" })} alt="" /><strong>{unitName(kind)}</strong><small>{locked ?? `${cost} T`}</small>
@@ -921,12 +984,12 @@ function GameApp() {
             <div className="context-title">{text[`${describedTile.terrain === "forest" ? "forest" : describedTile.geese ? "geese" : describedTile.terrain}${game.playerFaction === "robots" ? "Robot" : "Human"}`]} {describedTile.terrain === "mountain" && text.mountainVision}</div>
             {resourceCost(describedTile) !== null && !findResourceCity(game, describedTile) && <div className="context-title">{text.expandForResource}</div>}
             {bridgeBase && !describedTile.bridge && <div className="context-title">{text.bridgeHint}</div>}
-            <div className="context-options">{resourceTile && resourceBase && resourceCost(resourceTile) !== null && <button type="button" className="context-option"
+            <div className="context-options">{resourceTile && resourceBase && resourceCost(resourceTile) !== null && <button type="button" className={`context-option${tut("harvest")}`}
               disabled={!canHarvest(game, resourceBase, resourceTile) || displayedTokens < (resourceCost(resourceTile) ?? 0)}
               onClick={() => { send({ type: "HARVEST", baseId: resourceBase.id, x: resourceTile.x, y: resourceTile.y, reward: "progress" }); setSelectedResource(null); }}>
               <span className="resource-icon"><img src={`game-art/world/${resourceTile.terrain === "forest" ? "forest-complete" : resourceTile.geese ? "poi-geese" : resourceTile.terrain === "mountain" ? "mountain-complete" : "water-a"}.png`} alt="" /><span className="resource-price">{resourceCost(resourceTile)}T</span></span><strong>{text.resourceProgress}</strong><small>+{resourceProgress(resourceTile)}</small>
             </button>}
-            {bridgeBase && bridgeAxis(game, bridgeBase, describedTile) && <button type="button" className="context-option" disabled={displayedTokens < 5}
+            {bridgeBase && bridgeAxis(game, bridgeBase, describedTile) && <button type="button" className={`context-option${tut("bridge")}`} disabled={displayedTokens < 5}
               onClick={() => { send({ type: "BUILD_BRIDGE", baseId: bridgeBase.id, x: describedTile.x, y: describedTile.y }); setSelectedResource(null); }}><span>◇</span><strong>{text.bridge}</strong><small>5 T</small></button>}
             </div>
           </div>}
@@ -937,7 +1000,7 @@ function GameApp() {
           {selectedCapture && selectedUnit && <div className="context-actions capture-status capture-status-ready" role="status">
             <div className="context-title">{selectedUnit.moved || selectedUnit.attacked ? text.captureActionSpent : text.captureReady} · {text.captureZone.replace("{w}", String(Math.round(captureZone(game, selectedCapture).width * 100))).replace("{n}", String((selectedCapture.capture?.attempts ?? 0) + 1))}</div>
             <p>{selectedUnit.moved || selectedUnit.attacked ? text.captureActionSpentHint : text.captureReadyHint}</p>
-            <div className="context-options"><button type="button" className={`context-option capture-action${selectedUnit.moved || selectedUnit.attacked ? "" : " ready"}${game.playerFaction === "robots" ? " robot-action" : ""}`}
+            <div className="context-options"><button type="button" className={`context-option capture-action${selectedUnit.moved || selectedUnit.attacked ? "" : " ready"}${game.playerFaction === "robots" ? " robot-action" : ""}${tut("capture")}`}
               disabled={selectedUnit.moved || selectedUnit.attacked}
               onClick={() => openCapture(selectedCapture.id, selectedUnit.id)}>
               <span className="capture-action-icon" aria-hidden="true">{game.playerFaction === "robots" ? "−" : "✓"}</span>
@@ -950,7 +1013,7 @@ function GameApp() {
             <div className="context-options">
               <button type="button" className="context-option" disabled={coffeeUnit?.moved || coffeeUnit?.attacked} onClick={() => send({ type: "COFFEE", unitId: selectedCoffee.unitId, reward: "tokens" })}><span>◈</span><strong>{text.bonus}</strong><small>+8</small></button>
               <button type="button" className="context-option" disabled={coffeeUnit?.moved || coffeeUnit?.attacked} onClick={() => send({ type: "COFFEE", unitId: selectedCoffee.unitId, reward: "vision" })}><span>◎</span><strong>{game.playerFaction === "robots" ? text.wifi : text.balcony}</strong><small>{text.scouting}</small></button>
-              <button type="button" className="context-option" disabled={coffeeUnit?.moved || coffeeUnit?.attacked || coffeeUnit?.coffeeMovementBoost} onClick={() => send({ type: "COFFEE", unitId: selectedCoffee.unitId, reward: "movement" })}><span>↗</span><strong>{text.speed}</strong><small>×2 ∞</small></button>
+              <button type="button" className={`context-option${tut("coffee")}`} disabled={coffeeUnit?.moved || coffeeUnit?.attacked || coffeeUnit?.coffeeMovementBoost} onClick={() => send({ type: "COFFEE", unitId: selectedCoffee.unitId, reward: "movement" })}><span>↗</span><strong>{text.speed}</strong><small>×2 ∞</small></button>
               <button type="button" className="context-option" disabled={!coffeeUnit || coffeeUnit.moved || coffeeUnit.attacked || xpToPromote(coffeeUnit) === null} onClick={() => send({ type: "COFFEE", unitId: selectedCoffee.unitId, reward: "experience" })}><span>★</span><strong>{text.experience}</strong><small>{coffeeUnit && xpToPromote(coffeeUnit) === null ? text.topGrade : text.experienceSmall}</small></button>
             </div>
           </div>}
@@ -963,7 +1026,7 @@ function GameApp() {
           {promotable && promotedKind && <div className="context-actions promote-status" role="status">
             <div className="context-title">{game.playerFaction === "robots" ? text.promoteReadyRobot : text.promoteReady} · {xpLabel(promotable)}</div>
             <p>{text.promoteHint}</p>
-            <div className="context-options"><button type="button" className="context-option promote-action" onClick={() => send({ type: "PROMOTE", unitId: promotable.id })}>
+            <div className="context-options"><button type="button" className={`context-option promote-action${tut("promote")}`} onClick={() => send({ type: "PROMOTE", unitId: promotable.id })}>
               <img src={unitPortraitPath({ kind: promotedKind, gender: promotable.gender })} alt="" />
               <strong>{game.playerFaction === "robots" ? text.firmware : text.promote} → {unitName(promotedKind)}</strong>
               <small>+{UNIT_DEFINITIONS[promotedKind].maxHp - promotable.hp} · {text.hpTo} {UNIT_DEFINITIONS[promotedKind].maxHp}</small>
@@ -979,14 +1042,14 @@ function GameApp() {
               return virusWarning(game, selectedUnit) ? text.virusNear : text.noVirusNear;
             })()}</div>}
             <div className="context-options">
-              {canInfect(game, selectedUnit) && <button type="button" className="context-option sabotage-action ready" onClick={() => send({ type: "INFECT", unitId: selectedUnit.id })}>
+              {canInfect(game, selectedUnit) && <button type="button" className={`context-option sabotage-action ready${tut("infect")}`} onClick={() => send({ type: "INFECT", unitId: selectedUnit.id })}>
                 <img src="game-art/world/icon-infect.png" alt="" /><strong>{text.infect}</strong><small>{text.infectHint.replace("{p}", String(Math.round(cableCut(game, game.playerFaction) * 100)))}</small>
               </button>}
-              {canReboot(game, selectedUnit) && <button type="button" className="context-option sabotage-action ready" onClick={() => send({ type: "REBOOT", unitId: selectedUnit.id })}>
+              {canReboot(game, selectedUnit) && <button type="button" className={`context-option sabotage-action ready${tut("reboot")}`} onClick={() => send({ type: "REBOOT", unitId: selectedUnit.id })}>
                 <img src="game-art/world/icon-reboot.png" alt="" />{(() => { const cityOnly = sabotagedCityAt(game, selectedUnit) && !cablesAt(game, selectedUnit).some((cable) => cable.faction === selectedUnit.faction && cable.infected);
                   return <><strong>{cityOnly ? text.rebootCity : text.reboot}</strong><small>{cityOnly ? text.rebootCityHint : text.rebootHint}</small></>; })()}
               </button>}
-              {securityLevel(game, game.playerFaction) >= 3 && <button type="button" className="context-option sabotage-action" disabled={!canSecurityCheck(game, selectedUnit)}
+              {securityLevel(game, game.playerFaction) >= 3 && <button type="button" className={`context-option sabotage-action${tut("security")}`} disabled={!canSecurityCheck(game, selectedUnit)}
                 onClick={() => send({ type: "SECURITY_CHECK", unitId: selectedUnit.id })}>
                 <img src="game-art/world/icon-virus-warning.png" alt="" /><strong>{text.securityCheck}</strong><small>{canSecurityCheck(game, selectedUnit) ? text.securityHint : text.securitySpent}</small>
               </button>}
@@ -1021,19 +1084,19 @@ function GameApp() {
             {courierUnit.item && <div className="context-title">{text.holding.replace("{item}", courierText.itemNames[courierUnit.item])}{throwMode ? ` · ${text.throwHint}` : ""}</div>}
             {roversNear(game, courierUnit.faction, courierUnit, game.playerFaction).length > 0 && (orderOpen || game.deliveries.some((entry) => entry.unitId === courierUnit.id)) && <p className="rover-warning">{text.roverWarning}</p>}
             <div className="context-options">
-              {courierUnit.item && <button type="button" className={`context-option sabotage-action${throwMode ? " ready" : ""}`} disabled={courierUnit.attacked || !throwTargets(game, courierUnit).length}
+              {courierUnit.item && <button type="button" className={`context-option sabotage-action${throwMode ? " ready" : ""}${throwMode ? "" : tut("throw")}`} disabled={courierUnit.attacked || !throwTargets(game, courierUnit).length}
                 aria-pressed={throwMode} onClick={() => { setThrowMode((value) => !value); setOrderOpen(false); }}>
                 <img src={`game-art/world/${COURIER_ITEM_ART[courierUnit.item]}`} alt="" /><strong>{courierText.throwLabels[courierUnit.item]}</strong>
                 <small>{courierUnit.attacked ? text.throwSpent : throwTargets(game, courierUnit).length ? courierText.itemEffects[courierUnit.item] : text.noThrowTarget}</small>
               </button>}
-              <button type="button" className="context-option sabotage-action" aria-expanded={orderOpen} onClick={() => { setOrderOpen((value) => !value); setThrowMode(false); }}>
+              <button type="button" className={`context-option sabotage-action${orderOpen ? "" : tut("order")}`} aria-expanded={orderOpen} onClick={() => { setOrderOpen((value) => !value); setThrowMode(false); }}>
                 <img src="game-art/world/icon-courier.png" alt="" /><strong>{text.order}</strong><small>{text.orderTitle}</small>
               </button>
             </div>
             {orderOpen && <div className="context-options courier-options">
               {DELIVERY_ORDER.map((item) => {
                 const locked = orderLock(item);
-                return <button type="button" key={item} className={`context-option${locked ? " locked-option" : ""}`} disabled={Boolean(locked) || displayedTokens < DELIVERY_ITEMS[item].cost}
+                return <button type="button" key={item} className={`context-option${locked ? " locked-option" : ""}${item === "icedCoffee" ? tut("order") : ""}`} disabled={Boolean(locked) || displayedTokens < DELIVERY_ITEMS[item].cost}
                   aria-label={`${courierText.itemNames[item]} · ${locked ?? `${DELIVERY_ITEMS[item].cost} ${text.tokens}`}`}
                   onClick={() => { send({ type: "ORDER", unitId: courierUnit.id, item }); setOrderOpen(false); }}>
                   <img src={`game-art/world/${COURIER_ITEM_ART[item]}`} alt="" /><strong>{courierText.itemNames[item]} · {DELIVERY_ITEMS[item].cost}</strong><small>{locked ?? courierText.itemEffects[item]}</small>
@@ -1058,10 +1121,10 @@ function GameApp() {
             </div>
             {selectedUnit && <button type="button" className="action-button heal-action" disabled={selectedUnit.moved || selectedUnit.attacked || healingAmount(game, selectedUnit) <= 0}
               onClick={() => send({ type: "HEAL", unitId: selectedUnit.id })}>♡ {text.heal} · +{healingAmount(game, selectedUnit)} HP</button>}
-            <button type="button" className="action-button" onClick={() => setPanel("tech")}>◎ {text.openTech}</button>
+            <button type="button" className={`action-button${tut("tech")}`} onClick={() => setPanel("tech")}>◎ {text.openTech}</button>
             <button type="button" className="action-button" onClick={() => setPanel("log")}>☰ {text.openLog}</button>
             <button type="button" className="action-button rules-game-button" onClick={() => setPanel("rules")} aria-label={text.rulesHint}>? <span className="rules-game-label">{text.rules}</span></button>
-            <button type="button" className="end-turn-button" disabled={game.status !== "running" || Boolean(game.pendingProgress?.length)} onClick={() => send({ type: "END_TURN" })}>
+            <button type="button" className={`end-turn-button${tut("end-turn")}`} disabled={game.status !== "running" || Boolean(game.pendingProgress?.length)} onClick={() => send({ type: "END_TURN" })}>
               <span className="end-turn-label">{text.endTurn}</span><span className="end-turn-arrow" aria-hidden="true">→</span>
             </button>
           </div>
@@ -1070,7 +1133,7 @@ function GameApp() {
       {panel === "tech" && <div className="panel-backdrop" onClick={() => setPanel(null)}>
         <section className="game-popup tech-popup" role="dialog" aria-modal="true" aria-labelledby="tech-title" onClick={(event) => event.stopPropagation()}>
           <PopupHeader id="tech-title" title={text.openTech} subtitle={`${displayedTokens} ${text.tokens}`} close={() => setPanel(null)} />
-          <TechnologyTree game={game} language={language} tokens={displayedTokens} onResearch={(branch) => send({ type: "RESEARCH", branch })} />
+          <TechnologyTree game={game} language={language} tokens={displayedTokens} onResearch={(branch) => send({ type: "RESEARCH", branch })} highlightBranch={tutorialBranch} />
         </section>
       </div>}
       {panel === "log" && <div className="panel-backdrop" onClick={() => setPanel(null)}>
@@ -1087,7 +1150,8 @@ function GameApp() {
       </div>}
       {welcome && game.status === "running" && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="welcome-title"><h2 id="welcome-title">{text.welcomeTitle}</h2><p>{text.welcomeText}</p><button className="launch-button" type="button" onClick={() => setWelcome(false)}>{text.close} <span>↗</span></button></section></div>}
       {intro && !welcome && game.status === "running" && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="intro-title"><h2 id="intro-title">{intro === "cables" ? text.cablesTitle : intro === "delivery" ? text.deliveryTitle : intro === "social" ? text.socialTitle : intro === "capture" ? text.captureTitle : text.introTitle}</h2><p>{intro === "cables" ? (game.playerFaction === "robots" ? text.cablesRobotText : text.cablesText) : intro === "delivery" ? (game.playerFaction === "robots" ? text.deliveryRobotText : text.deliveryText) : intro === "social" ? (game.playerFaction === "robots" ? text.socialRobotText : text.socialText) : intro === "capture" ? (game.playerFaction === "robots" ? text.captureRobotText : text.captureText) : game.playerFaction === "robots" ? text.introRobotText : text.introText}</p><button className="launch-button" type="button" onClick={() => setIntro(null)}>{text.gotIt} <span>↗</span></button></section></div>}
-      {game.status !== "running" && !resultPending && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title"><div className="coffee-cup">{game.status === "won" ? "🏆" : "🤖"}</div><div className="eyebrow">{game.status === "won" ? text.statusWin : text.statusLost}</div><h2 id="result-title">{game.status === "won" ? text.won : text.lost}</h2><button className="launch-button" type="button" onClick={clearGame}>{text.next} <span>↗</span></button></section></div>}
+      {game.status !== "running" && !resultPending && game.tutorial && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title"><div className="coffee-cup">🎓</div><h2 id="result-title">{text.tutorialWonTitle}</h2><p>{text.tutorialWonText}</p><button className="launch-button" type="button" onClick={() => { const played = game.tutorial?.faction ?? faction; clearGame(); setFaction(played); setTimeout(() => startGame(true), 0); }}><span>{text.tutorialPlay}</span><span>↗</span></button><button className="launch-button resume-button" type="button" onClick={clearGame}><span>{text.leave}</span><span>↗</span></button></section></div>}
+      {game.status !== "running" && !resultPending && !game.tutorial && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title"><div className="coffee-cup">{game.status === "won" ? "🏆" : "🤖"}</div><div className="eyebrow">{game.status === "won" ? text.statusWin : text.statusLost}</div><h2 id="result-title">{game.status === "won" ? text.won : text.lost}</h2><button className="launch-button" type="button" onClick={clearGame}>{text.next} <span>↗</span></button></section></div>}
       {captureGame && <CaptureMinigame attempt={captureGame} language={language}
         onStop={(stop) => send({ type: "CAPTURE", baseId: captureGame.baseId, unitId: captureGame.unitId, stop })}
         onClose={closeCapture} />}

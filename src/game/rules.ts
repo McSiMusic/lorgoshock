@@ -206,7 +206,9 @@ export function captureZoneWidth(base: Pick<Base, "rank" | "capture">): number {
 }
 
 /** Where the green zone sits on the 0..1 scale for this attempt: seeded by game, company, turn and attempt. */
-export function captureZone(state: Pick<GameState, "seed" | "turn">, base: Pick<Base, "id" | "rank" | "capture">): { start: number; width: number } {
+export function captureZone(state: Pick<GameState, "seed" | "turn" | "tutorial">, base: Pick<Base, "id" | "rank" | "capture">): { start: number; width: number } {
+  // The tutorial teaches the minigame without the risk of a miss: the whole scale is green.
+  if (state.tutorial) return { start: 0, width: 1 };
   const width = captureZoneWidth(base);
   const slot = hash(`${state.seed}:capture-zone:${base.id}:${state.turn}:${base.capture?.attempts ?? 0}`) % 1000;
   return { start: Math.round((1 - width) * slot) / 1000, width };

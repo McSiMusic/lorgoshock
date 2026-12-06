@@ -50,9 +50,10 @@ import {
   shortestPath,
   transferBase,
 } from "./rules";
+import { currentTutorialStep, isTutorialCommand, tutorialGate } from "./tutorial";
 
 /** Commands that change a running game. START and RESUME create a state and are handled by the caller. */
-export type PlayCommand = Exclude<GameCommand, { type: "START" } | { type: "RESUME" }>;
+export type PlayCommand = Exclude<GameCommand, { type: "START" } | { type: "RESUME" } | { type: "START_TUTORIAL" }>;
 
 export type EngineEvents = {
   combatEvents: CombatEvent[];
@@ -1034,6 +1035,15 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
         game.ai = { ...game.ai, [actor]: { ...memory } };
         break;
       }
+      case "TUTORIAL_NEXT": {
+        // Checked and counted by the tutorial gate in exec(); only a scripted grant changes anything.
+        const grant = currentTutorialStep(game)?.grant;
+        if (grant) {
+          game.tokens[actor] += grant;
+          logEvent(game, `Грант по обучению: +${grant} токенов.`, `Tutorial grant: +${grant} tokens.`);
+        }
+        break;
+      }
       case "END_TURN":
         if (actor === game.playerFaction && game.pendingProgress?.length) {
           throw new GameCommandError("Дождитесь, пока звёзды долетят до компании.", "Wait for the stars to reach the company.");
@@ -1081,12 +1091,16 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
       if (!originVisible && focus.destination) position = { ...focus.destination };
       if (visible) before = structuredClone(game);
     }
+    const tutorialError = tutorialGate(game, command);
+    if (tutorialError) return { ok: false, error: tutorialError };
+    const countsForTutorial = isTutorialCommand(game, command);
     try {
       run(command);
     } catch (error) {
       if (error instanceof GameCommandError) return { ok: false, error: { ru: error.ru, en: error.en } };
       throw error;
     }
+    if (countsForTutorial && game.tutorial) game.tutorial = { ...game.tutorial, step: game.tutorial.step + 1 };
     if (before && position) {
       botActions.push({
         position, before, after: structuredClone(game),

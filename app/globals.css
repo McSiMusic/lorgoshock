@@ -1311,3 +1311,58 @@ html:has(.rules-page), body:has(.rules-page) {
 .capture-game-result strong { color: #ffb4c4; }
 .capture-game-result span { display: block; margin-top: 4px; color: #b9b3a3; font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { .capture-game.won .capture-zone { animation: none; background: #b9ffe0; } }
+
+/* Tutorial (stage 9): start-screen "?" button, offer dialog, coach card, pulsing targets. */
+.launch-row { display: flex; gap: 8px; align-items: stretch; margin-top: 21px; }
+.launch-row .launch-button, .launch-row .tutorial-button { margin-top: 0; }
+.launch-row .launch-button { flex: 1; }
+.tutorial-button {
+  flex: 0 0 48px;
+  min-height: 44px;
+  border: 1px solid #edc372;
+  background: transparent;
+  color: #edc372;
+  font: 600 20px var(--sans);
+  cursor: pointer;
+}
+.tutorial-button:hover { background: #edc37222; }
+.tutorial-offer-face { display: block; width: 84px; height: 84px; margin: 0 auto 8px; object-fit: contain; }
+.result-modal .resume-button { margin-top: 10px; }
+.tutorial-coach {
+  position: absolute;
+  z-index: 4;
+  top: 88px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, calc(100% - 20px));
+  max-height: 25dvh;
+  overflow: auto;
+  display: flex;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid #ffdc84;
+  background: #14182ae8;
+  color: #fff3cc;
+  box-shadow: 0 8px 28px #0009;
+}
+.tutorial-coach-robots { border-color: #7fd8ff; }
+.tutorial-coach-face { flex: 0 0 52px; width: 52px; height: 52px; object-fit: contain; }
+.tutorial-coach-body { flex: 1; min-width: 0; }
+.tutorial-coach-meta { display: flex; justify-content: space-between; gap: 8px; font: 9px var(--mono); letter-spacing: .08em; color: #ffdc84; text-transform: uppercase; }
+.tutorial-coach-robots .tutorial-coach-meta { color: #7fd8ff; }
+.tutorial-coach p { margin: 4px 0 6px; font-size: 13px; line-height: 1.35; }
+.tutorial-coach-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.tutorial-next, .tutorial-exit { min-height: 44px; padding: 0 14px; font: 600 10px var(--mono); letter-spacing: .08em; cursor: pointer; }
+.tutorial-next { border: 1px solid #edc372; background: linear-gradient(100deg, #ecc46f, #dfaa57); color: #231d13; }
+.tutorial-next:disabled { opacity: .5; cursor: default; }
+.tutorial-exit { border: 1px solid #ffffff40; background: transparent; color: #fff3cccc; }
+.tutorial-target { position: relative; animation: tutorial-pulse 1.1s ease-in-out infinite; outline: 2px solid #ffe26e; outline-offset: 2px; }
+@keyframes tutorial-pulse { 0%, 100% { box-shadow: 0 0 0 0 #ffe26e00; } 50% { box-shadow: 0 0 0 6px #ffe26e88; } }
+@media (max-width: 640px) {
+  .tutorial-coach { top: 70px; padding: 7px 8px; gap: 8px; }
+  .tutorial-coach-face { flex-basis: 38px; width: 38px; height: 38px; }
+  .tutorial-coach p { font-size: 12px; margin: 3px 0 4px; }
+  .tutorial-next, .tutorial-exit { min-height: 44px; padding: 0 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .tutorial-target { animation: none; box-shadow: 0 0 0 4px #ffe26e88; } }
+.modal-backdrop.tutorial-offer-backdrop { z-index: 30; }

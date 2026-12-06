@@ -163,6 +163,8 @@ export type GameState = {
   botExplored?: string;
   /** AI memory per faction: the current strategy and its counters (written only by the AI, through AI_MEMORY). */
   ai?: Partial<Record<Faction, AiMemory>>;
+  /** A scripted tutorial game (`src/game/tutorial.ts`): only the current step's command is accepted. */
+  tutorial?: { faction: Faction; step: number };
   status: "running" | "won" | "lost";
 };
 
@@ -231,6 +233,10 @@ export const FACTION_NAMES: Record<Faction, string> = {
 export type GameCommand =
   | { type: "START"; seed: string; size: number; faction: Faction }
   | { type: "RESUME"; state: GameState }
+  /** Start the scripted tutorial game for a faction. */
+  | { type: "START_TUTORIAL"; faction: Faction }
+  /** Tutorial: go past an info step (one without an expected command). */
+  | { type: "TUTORIAL_NEXT" }
   | { type: "MOVE"; x: number; y: number; unitId: string }
   | { type: "ATTACK"; x: number; y: number; unitId: string }
   | { type: "HEAL"; unitId: string }

@@ -44,11 +44,13 @@ function TechnologyIcon({ faction, branch, stage }: { faction: Faction; branch: 
   return <svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{icon}</svg>;
 }
 
-export default function TechnologyTree({ game, language, tokens, onResearch }: {
+export default function TechnologyTree({ game, language, tokens, onResearch, highlightBranch }: {
   game: GameState;
   language: Language;
   tokens: number;
   onResearch: (branch: number) => void;
+  /** Tutorial: the branch whose Research button the coach points at. */
+  highlightBranch?: number;
 }) {
   const [selected, setSelected] = useState<Array<number | null>>([null, null, null]);
   const ru = language === "ru";
@@ -81,7 +83,7 @@ export default function TechnologyTree({ game, language, tokens, onResearch }: {
           })}
         </div>
         <div className="technology-research-control">
-          <button type="button" className="tech-button technology-research" disabled={disabled}
+          <button type="button" className={`tech-button technology-research${highlightBranch === branchIndex ? " tutorial-target" : ""}`} disabled={disabled}
             aria-label={`${ru ? "Изучить" : "Research"} ${level < 3 ? branch.levels[level].name : branch.name}${level < 3 ? ` · ${cost} T` : ""}`}
             onClick={() => onResearch(branchIndex)}>
             {level >= 3 ? (ru ? "ИЗУЧЕНО" : "COMPLETED") : <>{ru ? "ИЗУЧИТЬ" : "RESEARCH"} <span>{cost} T</span></>}

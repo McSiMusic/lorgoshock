@@ -73,6 +73,7 @@ export const savedGameSchema: z.ZodType<GameState> = z.object({
   pendingProgress: z.array(z.object({ id: z.number().int().positive(), ...position, baseId: z.string(), faction, cost: z.number().int().nonnegative(), progress: z.number().int().positive() })).optional(),
   botExplored: z.string().regex(/^[01]*$/).optional(),
   ai: z.object({ lorgoshki: aiMemory("lorgoshki").optional(), robots: aiMemory("robots").optional() }).optional(),
+  tutorial: z.object({ faction, step: z.number().int().nonnegative() }).optional(),
   status: z.literal("running"),
 }).superRefine((state, ctx) => {
   const valid = state.tiles.length === state.size * state.size

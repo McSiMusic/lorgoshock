@@ -17,6 +17,8 @@ export type MapOverlay = {
   throwTargets?: Array<{ x: number; y: number }>;
   strikeRange?: Array<{ x: number; y: number }>;
   strikeZone?: { center: { x: number; y: number }; cells: Array<{ x: number; y: number }> };
+  /** Tutorial: the tile the coach points at (a bright diamond and a bobbing arrow above it). */
+  tutorialTile?: { x: number; y: number };
 };
 
 const COURIER_DURATION = 1500;
@@ -533,7 +535,7 @@ type ActiveCombat = { event: CombatEvent; started: number };
 type ActiveResource = { event: ResourceEvent; started: number };
 type ActiveIncome = { event: IncomeEvent; started: number; arrived: number };
 type Transformation = { started: number; previous: Base };
-type FloatingIcon = { sprite: Sprite; y: number; phase: number; amplitude: number };
+type FloatingIcon = { sprite: Container; y: number; phase: number; amplitude: number };
 
 function drawStaticWorld(
   root: Container,
@@ -1039,6 +1041,24 @@ function drawLatest(
   for (const resource of activeResources) drawResourceEffect(root, grid, game, art, resource, performance.now(), zoom);
   for (const income of activeIncome) drawIncomeEffect(root, grid, income, wallet, performance.now(), zoom);
   for (const courier of couriers) drawCourier(root, grid, game, art, courier, performance.now());
+  if (overlay.tutorialTile) drawTutorialPointer(root, grid, overlay.tutorialTile, floatingIcons, zoom);
+}
+
+/** Tutorial pointer: a bright outline on the tile and an arrow above it, drawn over buildings and units. */
+function drawTutorialPointer(root: Container, grid: ReturnType<typeof createIsometricGrid>, tile: { x: number; y: number }, floatingIcons: FloatingIcon[], zoom: number): void {
+  const { x, y } = tileCenter(grid, tile.x, tile.y);
+  const ring = new Graphics();
+  ring.poly(diamond(x, y, grid.tileWidth, grid.tileHeight)).stroke({ color: 0x1b1206, width: 7 / zoom, alpha: 0.55 });
+  ring.poly(diamond(x, y, grid.tileWidth, grid.tileHeight)).stroke({ color: 0xffd23f, width: 3.5 / zoom, alpha: 1 });
+  root.addChild(ring);
+  const size = Math.max(14 / zoom, Math.min(grid.tileWidth * 0.45, 34 / zoom));
+  const arrowY = y - grid.tileHeight * 2.1;
+  const arrow = new Graphics();
+  arrow.poly([-size * 0.5, -size, size * 0.5, -size, size * 0.5, -size * 0.45, size * 0.9, -size * 0.45, 0, 0, -size * 0.9, -size * 0.45, -size * 0.5, -size * 0.45])
+    .fill({ color: 0xffd23f }).stroke({ color: 0x1b1206, width: 2.5 / zoom });
+  arrow.position.set(x, arrowY);
+  root.addChild(arrow);
+  floatingIcons.push({ sprite: arrow, y: arrowY, phase: 0, amplitude: 6 / zoom });
 }
 
 const ITEM_ICONS: Record<DeliveryItem, "icedLatte" | "itemUsb" | "itemCapacityCut" | "itemMedkit"> = {

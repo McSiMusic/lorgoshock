@@ -3,6 +3,7 @@ import { createSession, emptyEvents, type EventIds } from "./engine";
 import type { GameCommand, GameState } from "./model";
 import { createGame } from "./rules";
 import { savedGameSchema } from "./save";
+import { createTutorialGame, playTutorialEnemyTurn } from "./tutorial";
 
 /**
  * Thin Web Worker wrapper around the pure engine (`engine.ts`) and AI (`ai.ts`).
@@ -23,6 +24,8 @@ context.onmessage = (event: MessageEvent<GameCommand>) => {
   try {
     if (command.type === "START") {
       game = createGame(command.seed, command.size, command.faction);
+    } else if (command.type === "START_TUTORIAL") {
+      game = createTutorialGame(command.faction);
     } else if (command.type === "RESUME") {
       game = savedGameSchema.parse(command.state);
       events.resourceEvents.push(...(game.pendingProgress ?? []));
@@ -34,7 +37,9 @@ context.onmessage = (event: MessageEvent<GameCommand>) => {
         return;
       }
       if (command.type === "END_TURN" && game.status === "running" && game.activeFaction === game.botFaction) {
-        playAiTurn(session, game.botFaction);
+        // The tutorial's enemy follows its script instead of the AI, so the coach's tips match the map.
+        if (game.tutorial) playTutorialEnemyTurn(session);
+        else playAiTurn(session, game.botFaction);
         if (game.status === "running") session.exec({ type: "END_TURN" });
       }
     }

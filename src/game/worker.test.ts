@@ -1081,3 +1081,33 @@ describe("game worker commands", () => {
     expect(game.coinVisits).toHaveLength(0);
   });
 });
+
+describe("worker tutorial", () => {
+  it("START_TUTORIAL builds the scripted game and END_TURN plays the scripted enemy instead of the AI", async () => {
+    const { send } = await createWorker();
+    let message = send({ type: "START_TUTORIAL", faction: "lorgoshki" });
+    expect(message.state?.tutorial).toEqual({ faction: "lorgoshki", step: 0 });
+    // Off-script commands are refused with a hint.
+    expect(send({ type: "END_TURN" }).type).toBe("ERROR");
+    const steps: GameCommand[] = [
+      { type: "TUTORIAL_NEXT" },
+      { type: "MOVE", unitId: "p1", x: 2, y: 6 },
+      { type: "HIRE", baseId: "home-player", kind: "junior" },
+    ];
+    for (const command of steps) {
+      message = send(command);
+      expect(message.type).toBe("STATE");
+    }
+    for (const pending of message.state?.pendingProgress ?? []) message = send({ type: "RESOURCE_ARRIVED", id: pending.id });
+    message = send({ type: "END_TURN" });
+    expect(message.type).toBe("STATE");
+    const game = message.state!;
+    // The script moved the robot to (4, 3); the AI would have done something else.
+    expect(game.units.find((unit) => unit.id === "e1")).toMatchObject({ x: 4, y: 3 });
+    expect(game.turn).toBe(2);
+    expect(game.activeFaction).toBe("lorgoshki");
+    expect(game.tutorial?.step).toBe(4);
+    // It starts like a real game: the far bank is still in the fog.
+    expect(game.tiles.find((tile) => tile.x === 6 && tile.y === 4)?.explored).toBe(false);
+  });
+});
