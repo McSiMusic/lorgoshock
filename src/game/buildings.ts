@@ -6,7 +6,7 @@ type BuildingKind = "garage" | "human1" | "human2" | "human3" | "robot1" | "robo
 // Contact points are measured in the original PNGs, not their transparent bounding boxes.
 export const BUILDING_FOOTPRINTS: Record<BuildingKind, Footprint> = {
   garage: { left: 20, right: 470, sidesY: 374, frontX: 276, frontY: 454 },
-  human1: { left: 18, right: 467, sidesY: 313, frontX: 310, frontY: 412 },
+  human1: { left: 8, right: 504, sidesY: 267, frontX: 257, frontY: 408 },
   human2: { left: 18, right: 432, sidesY: 412, frontX: 253, frontY: 503 },
   human3: { left: 12, right: 211, sidesY: 458, frontX: 116, frontY: 510 },
   robot1: { left: 25, right: 487, sidesY: 370, frontX: 275, frontY: 459 },
@@ -21,19 +21,20 @@ export function buildingKind(base: Base): Exclude<BuildingKind, "coffee"> {
   return base.rank === 1 ? "human1" : base.rank === 2 ? "human2" : "human3";
 }
 
+/**
+ * Places a building so that its foundation fills the tile: the centre of the base diamond (midway between the side
+ * corners, on their line) sits on the tile centre, and the scale makes the foundation touch the tile's corners.
+ * Height is not limited: a tall building simply rises higher.
+ */
 export function buildingLayout(kind: BuildingKind, texture: { width: number; height: number }, tileWidth: number, tileHeight: number) {
   const footprint = BUILDING_FOOTPRINTS[kind];
   const centerX = (footprint.left + footprint.right) / 2;
-  const centerY = (footprint.sidesY + footprint.frontY) / 2;
+  const centerY = footprint.sidesY;
+  // How far each foundation corner reaches, in tile half-diagonals (1 = on the tile's edge) at scale 1.
   const extent = Math.max(
-    (centerX - footprint.left) / tileWidth + (centerY - footprint.sidesY) / tileHeight,
-    (footprint.right - centerX) / tileWidth + (centerY - footprint.sidesY) / tileHeight,
+    (centerX - footprint.left) / tileWidth,
+    (footprint.right - centerX) / tileWidth,
     Math.abs(footprint.frontX - centerX) / tileWidth + (footprint.frontY - centerY) / tileHeight,
   );
-  const scale = Math.min(
-    tileWidth * 1.9 / texture.width,
-    tileHeight * (kind === "human3" || kind === "robot3" ? 5 : 3.35) / texture.height,
-    0.9 / extent,
-  );
-  return { scale, anchorX: centerX / texture.width, anchorY: centerY / texture.height };
+  return { scale: 1 / extent, anchorX: centerX / texture.width, anchorY: centerY / texture.height };
 }

@@ -1,4 +1,4 @@
-import type { Base, BotAction, CombatEvent, CourierEvent, DeliveryItem, Faction, GameCommand, GameEvent, GameState, IncomeEvent, MovementEvent, ResourceEvent, Tile, Unit, UnitKind } from "./model";
+import type { Base, BotAction, CombatEvent, CourierEvent, DeliveryItem, Faction, GameCommand, GameEvent, GameState, IncomeEvent, MovementEvent, PulseEvent, ResourceEvent, Tile, Unit, UnitKind } from "./model";
 import { AI_STRATEGIES, CITY_EFFECT_TURNS, COFFEE_THROW_DAMAGE, DELIVERY_ITEMS, UNIT_BY_TIER, UNIT_DEFINITIONS, UNIT_NAMES_EN } from "./model";
 import { hash, makeIdentity } from "./names";
 import { STARLINKEDIN_BRANCH, TECHNOLOGIES, researchCost } from "./technologies";
@@ -64,11 +64,13 @@ export type EngineEvents = {
   incomeEvents: IncomeEvent[];
   movementEvents: MovementEvent[];
   courierEvents: CourierEvent[];
+  /** Scan waves (security audits, spotted viruses) for the map. */
+  pulseEvents: PulseEvent[];
   botActions: BotAction[];
 };
 
 /** UI-only event id counters. They are not part of the game state; the worker keeps them across messages. */
-export type EventIds = { combat: number; income: number; movement: number; courier?: number };
+export type EventIds = { combat: number; income: number; movement: number; courier?: number; pulse?: number };
 
 export type EngineOptions = {
   /** Record before/after snapshots of visible bot actions for the UI replay. Off in headless runs. */
@@ -95,7 +97,7 @@ export class GameCommandError extends Error {
 }
 
 export function emptyEvents(): EngineEvents {
-  return { combatEvents: [], events: [], resourceEvents: [], incomeEvents: [], movementEvents: [], courierEvents: [], botActions: [] };
+  return { combatEvents: [], events: [], resourceEvents: [], incomeEvents: [], movementEvents: [], courierEvents: [], pulseEvents: [], botActions: [] };
 }
 
 export type EngineSession = {
@@ -121,7 +123,8 @@ export function applyCommand(state: GameState, command: PlayCommand, options: En
 export function createSession(state: GameState, options: EngineOptions = {}, events: EngineEvents = emptyEvents()): EngineSession {
   const game = state;
   const ids = options.ids ?? { combat: 0, income: 0, movement: 0 };
-  const { combatEvents, resourceEvents, incomeEvents, movementEvents, courierEvents, botActions } = events;
+  const { combatEvents, resourceEvents, incomeEvents, movementEvents, courierEvents, pulseEvents, botActions } = events;
+  const pulse = (event: Omit<PulseEvent, "id">) => pulseEvents.push({ id: (ids.pulse = (ids.pulse ?? 0) + 1), ...event });
   const notifications = events.events;
 
   function unitAt(x: number, y: number): Unit | undefined {
@@ -371,14 +374,16 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
       logEvent(game, `${unit.name.ru} исследует клетку ${unit.x}, ${unit.y}.`, `${unit.name.en} explores tile ${unit.x}, ${unit.y}.`);
     }
     if (blocker && (unit.faction === game.playerFaction || blocker.faction === game.playerFaction)) {
+      pulse({ x: blocker.x, y: blocker.y, radius: 1, kind: "spotted", found: [blocker.id] });
       const joke = VIRUS_FOUND_JOKES[hash(`${game.seed}:${blocker.id}:${game.turn}:found`) % VIRUS_FOUND_JOKES.length];
       notify(unit.faction === game.playerFaction ? `${unit.name.ru} натыкается на вирус! ${joke.ru}` : `${unit.name.ru} заметил ваш вирус ${blocker.name.ru}. Он виден, пока не сдвинется.`,
         unit.faction === game.playerFaction ? `${unit.name.en} bumps into a virus! ${joke.en}` : `${unit.name.en} spotted your virus ${blocker.name.en}. It stays visible until it moves.`);
     }
     if (steps.length) claimPosition(unit);
     refreshVisibility();
-    if (steps.length && unit.faction === game.botFaction && originExplored && visibleBefore && seen
-      && steps.every((step) => game.tiles[step.y * game.size + step.x]?.explored)) {
+    // The opponent's move is animated when any part of its path is in sight: the map fades it into or out of the fog.
+    if (steps.length && unit.faction === game.botFaction
+      && ((originExplored && visibleBefore) || steps.some((step) => isUnitVisibleTo(game, game.playerFaction, { ...unit, x: step.x, y: step.y })))) {
       movementEvents.push({ id: ++ids.movement, unitId: unit.id, from, to: { x: unit.x, y: unit.y }, path: steps });
     }
     return true;
@@ -441,9 +446,21 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
     if (!canSecurityCheck(game, unit)) return false;
     const found = game.units.filter((other) => other.kind === "virus" && other.faction !== unit.faction
       && gridDistance(other, unit) <= SECURITY_CHECK_RADIUS);
-    for (const virus of found) virus.revealed = true;
+    for (const virus of found) {
+      virus.revealed = true;
+      // An exposed virus must be seen: its tile is uncovered for the auditor's side even if it was in the fog.
+      if (unit.faction === game.playerFaction) {
+        const tile = tileAt(virus.x, virus.y);
+        if (tile) tile.explored = true;
+      } else {
+        revealForBot(game, { x: virus.x, y: virus.y, radius: 0 });
+      }
+    }
     unit.moved = true;
     unit.attacked = true;
+    if (isUnitVisibleTo(game, game.playerFaction, unit)) {
+      pulse({ x: unit.x, y: unit.y, radius: SECURITY_CHECK_RADIUS, kind: "security", found: found.map((virus) => virus.id) });
+    }
     if (unit.faction === game.playerFaction) {
       notify(found.length ? `${unit.name.ru} проводит проверку безопасности: найдено вирусов — ${found.length}. Пароль «123456» не прошёл.`
         : `${unit.name.ru} проводит проверку безопасности: всё чисто. Можно снова клеить пароль на монитор.`,
@@ -826,6 +843,15 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
 
   /** Ends the active side's turn. The player's END_TURN hands over to the bot; the bot's starts the next turn. */
   function endTurn(faction: Faction): void {
+    // A unit that neither moved nor acted this turn rests: it heals as with the Heal action (stunned units are marked as acted).
+    for (const unit of game.units.filter((entry) => entry.faction === faction && !entry.moved && !entry.attacked)) {
+      const amount = healingAmount(game, unit);
+      if (amount <= 0) continue;
+      unit.hp += amount;
+      if (unit.faction === game.playerFaction || game.tiles[unit.y * game.size + unit.x]?.explored) {
+        logEvent(game, `${unit.name.ru} никуда не ходит, отдыхает: +${amount} HP.`, `${unit.name.en} skipped the turn and rested: +${amount} HP.`);
+      }
+    }
     for (const base of game.bases.filter((entry) => entry.owner === faction)) {
       const amount = cityIncome(game, base);
       game.tokens[faction] += amount;
@@ -1085,7 +1111,7 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
     const focus = options.recordBotActions && game.activeFaction === game.botFaction && game.status === "running" ? focusOf(command) : null;
     let before: GameState | null = null;
     let position = focus?.position;
-    const indexes = [combatEvents.length, resourceEvents.length, movementEvents.length, notifications.length] as const;
+    const indexes = [combatEvents.length, resourceEvents.length, movementEvents.length, notifications.length, pulseEvents.length] as const;
     if (focus) {
       const originVisible = Boolean(game.tiles[focus.position.y * game.size + focus.position.x]?.explored);
       const visible = originVisible || Boolean(focus.destination && game.tiles[focus.destination.y * game.size + focus.destination.x]?.explored);
@@ -1108,6 +1134,7 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
         combatEvents: combatEvents.slice(indexes[0]),
         resourceEvents: resourceEvents.slice(indexes[1]),
         movementEvents: movementEvents.slice(indexes[2]),
+        pulseEvents: pulseEvents.slice(indexes[4]),
         events: notifications.slice(indexes[3]),
       });
     }

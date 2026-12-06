@@ -98,6 +98,8 @@ describe("delivery arrival", () => {
     game.tech.lorgoshki[1] = 3;
     lorgo.hp = 1;
     const ordered = ok(game, { type: "ORDER", unitId: lorgo.id, item: "medkit" });
+    // The unit acted this turn, so it does not also rest-heal at the end of it: only the med kit heals.
+    unit(ordered, lorgo.id).moved = true;
     const arrived = nextLorgoshkiTurn(ordered);
     expect(arrived.deliveries).toEqual([]);
     expect(unit(arrived, lorgo.id)).toMatchObject({ hp: 1 + Math.ceil(UNIT_DEFINITIONS.junior.maxHp / 2), moved: false, attacked: false });

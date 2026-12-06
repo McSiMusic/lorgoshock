@@ -459,6 +459,14 @@ kbd { padding: 3px 6px; border: 1px solid #464a3d; color: #c9b57a; font: inherit
 .end-turn-button { width: 100%; min-height: 37px; margin-top: auto; padding: 0 10px; display: flex; align-items: center; justify-content: center; gap: 15px; border: 1px solid #e6bc69; background: #dca957; color: #211a11; font-size: 9px; font-weight: 500; cursor: pointer; }
 .end-turn-button:hover:not(:disabled) { background: #edbe69; }
 .end-turn-button:disabled { opacity: .45; cursor: not-allowed; }
+/* Units can still act: the button works but stays quiet. Everyone is done: it lights up and breathes. */
+.end-turn-button.units-pending { border-color: #e6bc6966; background: #1d2030; color: #e6bc69; }
+.end-turn-button.units-pending:hover:not(:disabled) { background: #2a2d40; }
+.end-turn-button.all-done:not(:disabled) { animation: end-turn-ready 1.6s ease-in-out infinite; }
+@keyframes end-turn-ready { 0%, 100% { box-shadow: 0 0 0 0 #ffd25a00; } 50% { box-shadow: 0 0 14px 3px #ffd25a88; } }
+@media (prefers-reduced-motion: reduce) { .end-turn-button.all-done:not(:disabled) { animation: none; box-shadow: 0 0 10px 2px #ffd25a77; } }
+@media (prefers-reduced-motion: reduce) { .end-turn-button.all-done:not(:disabled) { animation: none; box-shadow: 0 0 10px 2px #ffd25a77; } }
+.end-confirm .launch-button + .launch-button { margin-top: 8px; }
 .end-turn-button > span:last-child { font: 18px var(--sans); }
 
 .game-footer { max-width: 1510px; min-height: 31px; margin: auto; color: #70766a; font-size: 7px; }
@@ -855,6 +863,12 @@ html:has(.rules-page), body:has(.rules-page) {
   overflow-wrap: anywhere;
   box-shadow: 0 7px 28px #0008;
 }
+/* Debug scenarios: a menu of ready-made positions (dev build or ?debug=1) and the hint of the running one. */
+.scenario-menu { display: inline-flex; align-items: center; gap: 6px; min-height: 27px; padding: 0 7px; border: 1px dashed #ffda7c66; background: #10131d; color: #ffda7c; font: 8px var(--mono); }
+.scenario-menu select { max-width: 190px; min-height: 22px; border: 1px solid #ffffff22; background: #1d2030; color: #fff3cc; font: 9px var(--mono); }
+.scenario-menu.in-game { position: absolute; z-index: 3; top: 124px; left: 13px; }
+.scenario-hint { position: absolute; z-index: 3; top: 12px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); display: grid; gap: 4px; padding: 9px 12px; border: 1px dashed #ffda7c88; background: #121428e8; color: #e8e4d4; font-size: 12px; line-height: 1.45; }
+.scenario-hint strong { color: #ffda7c; font: 8px var(--mono); letter-spacing: .08em; }
 .fog-toggle {
   position: absolute;
   z-index: 3;
@@ -969,6 +983,8 @@ html:has(.rules-page), body:has(.rules-page) {
   .event-queue { top: 83px; right: 7px; width: min(190px, 48%); gap: 4px; }
   .event-toast { padding: 6px 8px; font-size: 9px; }
   .fog-toggle { top: 76px; left: 7px; padding: 4px 5px; font-size: 7px; }
+  .scenario-menu.in-game { top: 104px; left: 7px; }
+  .scenario-menu select { max-width: 140px; }
   .game-popup { padding: 14px 12px; }
   .game-popup .recruit-list { max-height: 28dvh; }
   .game-popup .technology-row { min-height: 52px; }

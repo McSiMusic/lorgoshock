@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Provider, useDispatch, useSelector } from "react-redux";
-import { DEFAULT_MAP_SIZE, DELIVERY_ITEMS, DELIVERY_ORDER, GRADE_LINE, MAP_SIZES, UNIT_BY_TIER, UNIT_DEFINITIONS, UNIT_NAMES_EN, type BotAction, type CombatEvent, type CourierEvent, type DeliveryItem, type Faction, type GameCommand, type GameEvent, type GameState, type IncomeEvent, type MovementEvent, type ResourceEvent, type UnitKind } from "../game/model";
+import { DEFAULT_MAP_SIZE, DELIVERY_ITEMS, DELIVERY_ORDER, GRADE_LINE, MAP_SIZES, UNIT_BY_TIER, UNIT_DEFINITIONS, UNIT_NAMES_EN, type BotAction, type CombatEvent, type CourierEvent, type DeliveryItem, type Faction, type GameCommand, type GameEvent, type GameState, type IncomeEvent, type MovementEvent, type PulseEvent, type ResourceEvent, type UnitKind } from "../game/model";
 import { COMBAT_DURATION, RESOURCE_DURATION, TRANSFORMATION_DURATION } from "../game/animation";
 import { LEGACY_SAVE_KEYS, SAVE_KEY, savedGameSchema } from "../game/save";
+import { SCENARIOS, createScenario, type ScenarioId } from "../game/scenarios";
 import { TECHNOLOGIES } from "../game/technologies";
 import { captureExtremes, captureZone, canStrikeAt, strikeArea, strikePreview, strikeTargets, attackRange, bridgeAxis, cableCut, cablesAt, canAttack, canThrowAt, orderBlocker, roversNear, sabotagedCityAt, throwTargets, isDeliveryUnlocked, canHarvest, canInfect, canMoveTo, canPromote, canReboot, canSecurityCheck, cityCapacity, cityIncome, cityOccupancy, effectiveAttack, hasUnitAction, healingAmount, hireCost, incomeCut, isExplored, isUnitUnlocked, isUnitVisibleTo, nearestVirusDistance, nextGrade, securityLevel, virusWarning, xpToPromote, progressToNextRank, resourceCity as findResourceCity, resourceCost, resourceProgress } from "../game/rules";
 import { unitPortraitPath } from "../game/unitArt";
@@ -86,6 +87,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     resourceProgress: "PROGRESS", resourceAlternative: "TOKENS INSTEAD",
     aiFallback: "Unable to complete that action. Check the unit's range, terrain, and token cost.",
     playerCount: "COMPANIES", army: "UNITS", income: "INCOME",
+    endConfirmTitle: "Not everyone clocked in", endConfirmText: "Units that can still act: {n}. Those who didn't move will rest and heal. End the turn anyway?", endConfirmYes: "END TURN", endConfirmNo: "BACK TO WORK",
     tutorialOfferTitle: "First day on the job?", tutorialOfferText: "A short scripted game teaches the basics: moving, fighting, takeovers, technologies and your side's tricks. About five minutes.",
     tutorialYes: "YES, ONBOARD ME", tutorialNo: "STRAIGHT TO WORK", tutorialButton: "Tutorial", tutorialForLorgo: "Tutorial for the Lorgoshki", tutorialForRobots: "Tutorial for the Robots",
     tutorialWonTitle: "Probation passed", tutorialWonText: "You know the basics. The real market is tougher: the rival plays on its own now.", tutorialPlay: "PLAY A REAL GAME",
@@ -114,6 +116,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     order: "ORDER DELIVERY", orderTitle: "Courier · arrives next turn, the order costs no action",
     orderPending: "Courier on the way", orderHolding: "Hands full", orderTokens: "Not enough tokens",
     roverWarning: "A rover is within 2 tiles: the delivery will fail and the tokens burn. Red tiles are known rover zones.",
+    roverZoneHint: "Red tiles: this rover's zone. A Lorgoshki delivery landing there is taken, the tokens burn.",
     inTransit: "Courier on the way: {item}. Arrives next turn.", holding: "In hand: {item}",
     throwHint: "Tap a highlighted target within 3 tiles.", noThrowTarget: "No target within 3 tiles", throwSpent: "Already attacked this turn",
     usbEffect: "income −50%: USB stick ({n} turns left)", capacityEffect: "capacity −1 ({n} turns left)",
@@ -176,6 +179,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     resourceProgress: "ПРОГРЕСС", resourceAlternative: "ВМЕСТО ПРОГРЕССА",
     aiFallback: "Не удалось выполнить действие. Проверь дальность, тип местности и стоимость в токенах.",
     playerCount: "КОМПАНИИ", army: "ЮНИТЫ", income: "ДОХОД",
+    endConfirmTitle: "Не все отработали смену", endConfirmText: "Ещё могут действовать: {n}. Кто никуда не ходил, отдохнёт и подлечится. Всё равно завершить ход?", endConfirmYes: "ЗАВЕРШИТЬ ХОД", endConfirmNo: "ВЕРНУТЬСЯ К РАБОТЕ",
     tutorialOfferTitle: "Первый рабочий день?", tutorialOfferText: "Короткая скриптованная партия научит основам: ходить, драться, захватывать компании, изучать технологии и пользоваться фишками своей стороны. Минут пять.",
     tutorialYes: "ДА, ОНБОРДИНГ", tutorialNo: "СРАЗУ В РАБОТУ", tutorialButton: "Обучение", tutorialForLorgo: "Обучение за Лоргошек", tutorialForRobots: "Обучение за Роботов",
     tutorialWonTitle: "Испытательный срок пройден", tutorialWonText: "Основы ты знаешь. Настоящий рынок жёстче: дальше соперник играет сам.", tutorialPlay: "НАСТОЯЩАЯ ИГРА",
@@ -204,6 +208,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     order: "ЗАКАЗАТЬ ДОСТАВКУ", orderTitle: "Курьер · приедет на следующем ходу, заказ не тратит действие",
     orderPending: "Курьер уже в пути", orderHolding: "Руки заняты", orderTokens: "Не хватает токенов",
     roverWarning: "Ровер в радиусе 2: доставка сорвётся, токены сгорят. Красные клетки — известные зоны роверов.",
+    roverZoneHint: "Красные клетки — зона этого ровера. Доставку Лоргошек сюда перехватят, токены сгорят.",
     inTransit: "Курьер в пути: {item}. Приедет на следующем ходу.", holding: "В руках: {item}",
     throwHint: "Нажми подсвеченную цель в радиусе 3.", noThrowTarget: "Нет цели в радиусе 3", throwSpent: "Уже атаковал в этот ход",
     usbEffect: "доход −50%: флешка (ещё {n} х.)", capacityEffect: "вместимость −1 (ещё {n} х.)",
@@ -280,6 +285,7 @@ function GameApp() {
   }, []);
   const [movementEvents, setMovementEvents] = useState<MovementEvent[]>([]);
   const [courierEvents, setCourierEvents] = useState<CourierEvent[]>([]);
+  const [pulseEvents, setPulseEvents] = useState<PulseEvent[]>([]);
   const [orderOpen, setOrderOpen] = useState(false);
   const [throwMode, setThrowMode] = useState(false);
   const [strikeMode, setStrikeMode] = useState(false);
@@ -311,6 +317,14 @@ function GameApp() {
     setNotices((previous) => previous.filter((notice) => notice.id !== id));
   }, []);
   const [welcome, setWelcome] = useState(false);
+  const [endConfirm, setEndConfirm] = useState(false);
+  /** Debug scenarios menu: in a dev build, or with ?debug=1 in the address. */
+  const [debugMenu, setDebugMenu] = useState(false);
+  /** Bumped on each debug scenario start: remounts the map so the camera recenters on the player. */
+  const [scenarioRun, setScenarioRun] = useState(0);
+  useEffect(() => {
+    setDebugMenu(process.env.NODE_ENV !== "production" || new URLSearchParams(window.location.search).has("debug"));
+  }, []);
   const [tutorialOffer, setTutorialOffer] = useState(false);
   const [intro, setIntro] = useState<"grades" | "cables" | "delivery" | "social" | "capture" | null>(null);
   const [captureGame, setCaptureGame] = useState<CaptureAttempt | null>(null);
@@ -431,7 +445,7 @@ function GameApp() {
     setSavedGame(restored);
     const worker = new Worker(new URL("../game/worker.ts", import.meta.url), { type: "module" });
     workerRef.current = worker;
-    worker.onmessage = (event: MessageEvent<{ type: string; state?: GameState; message?: string; messageEn?: string; combatEvents?: CombatEvent[]; resourceEvents?: ResourceEvent[]; incomeEvents?: IncomeEvent[]; movementEvents?: MovementEvent[]; courierEvents?: CourierEvent[]; events?: GameEvent[]; botActions?: BotAction[] }>) => {
+    worker.onmessage = (event: MessageEvent<{ type: string; state?: GameState; message?: string; messageEn?: string; combatEvents?: CombatEvent[]; resourceEvents?: ResourceEvent[]; incomeEvents?: IncomeEvent[]; movementEvents?: MovementEvent[]; courierEvents?: CourierEvent[]; pulseEvents?: PulseEvent[]; events?: GameEvent[]; botActions?: BotAction[] }>) => {
       if (event.data.type === "STATE" && event.data.state) {
         const state = event.data.state;
         if (state.status !== "running") setResultPending(true);
@@ -440,8 +454,8 @@ function GameApp() {
           startingRef.current = false;
         }
         try {
-          // The tutorial never overwrites the real saved game.
-          if (state.tutorial) {
+          // The tutorial and debug scenarios never overwrite the real saved game.
+          if (state.tutorial || state.debugScenario) {
             // nothing to save
           } else if (state.status === "running") {
             window.localStorage.setItem(SAVE_KEY, JSON.stringify(state));
@@ -459,7 +473,9 @@ function GameApp() {
         const stepResourceIds = new Set(steps.flatMap((step) => step.resourceEvents.map((item) => item.id)));
         const stepMovementIds = new Set(steps.flatMap((step) => step.movementEvents.map((item) => item.id)));
         const stepNoticeIds = new Set(steps.flatMap((step) => step.events.map((item) => item.id)));
-        const appendEvents = (combat: CombatEvent[], resources: ResourceEvent[], movements: MovementEvent[], notices: GameEvent[]) => {
+        const stepPulseIds = new Set(steps.flatMap((step) => step.pulseEvents.map((item) => item.id)));
+        const appendEvents = (combat: CombatEvent[], resources: ResourceEvent[], movements: MovementEvent[], notices: GameEvent[], pulses: PulseEvent[] = []) => {
+          if (pulses.length) setPulseEvents((previous) => [...previous, ...pulses].slice(-20));
           if (combat.length) setCombatEvents((previous) => [...previous, ...combat].slice(-100));
           if (resources.length) setResourceEvents((previous) => [...previous, ...resources].slice(-100));
           if (movements.length) setMovementEvents((previous) => [...previous, ...movements].slice(-100));
@@ -483,6 +499,7 @@ function GameApp() {
           (event.data.resourceEvents ?? []).filter((item) => !stepResourceIds.has(item.id)),
           (event.data.movementEvents ?? []).filter((item) => !stepMovementIds.has(item.id)),
           (event.data.events ?? []).filter((item) => !stepNoticeIds.has(item.id)),
+          (event.data.pulseEvents ?? []).filter((item) => !stepPulseIds.has(item.id)),
         );
         if (event.data.incomeEvents?.length) {
           const income = event.data.incomeEvents;
@@ -529,7 +546,7 @@ function GameApp() {
             const focusId = ++focusIdRef.current;
             focusArrivalRef.current = { id: focusId, run: () => {
               dispatch(syncState(step.after));
-              appendEvents(step.combatEvents, step.resourceEvents, step.movementEvents, step.events);
+              appendEvents(step.combatEvents, step.resourceEvents, step.movementEvents, step.events, step.pulseEvents);
               playCues(soundCues(step.before, step.after, { combat: step.combatEvents, movements: step.movementEvents, resources: step.resourceEvents }), { quiet: true });
               const transformed = step.before.bases.some((base) => {
                 const after = step.after.bases.find((entry) => entry.id === base.id);
@@ -621,6 +638,7 @@ function GameApp() {
     setIncomeEvents([]);
     setPendingIncome({});
     setMovementEvents([]);
+    setPulseEvents([]);
     setNotices([]);
     setResultPending(false);
     setSelectedId(null);
@@ -659,6 +677,14 @@ function GameApp() {
     send({ type: "START", seed: safeSeed, size: mapSize, faction });
   };
 
+  const startScenario = (id: ScenarioId) => {
+    setTutorialOffer(false);
+    resetForNewGame();
+    shownStateRef.current = null;
+    setScenarioRun((run) => run + 1);
+    send({ type: "RESUME", state: createScenario(id) });
+  };
+
   const startTutorial = (tutorialFaction: Faction) => {
     markTutorialOffered();
     setTutorialOffer(false);
@@ -690,6 +716,9 @@ function GameApp() {
   const income = game ? game.bases.filter((base) => base.owner === game.playerFaction)
     .reduce((sum, base) => sum + cityIncome(game, base), 0) : 0;
   const selectedUnit = units.find((unit) => unit.id === selectedId);
+  /** Own units that can still do something besides resting (resting heals by itself at the end of the turn). */
+  const idleUnits = game && game.activeFaction === game.playerFaction && !replaying
+    ? units.filter((unit) => unit.faction === game.playerFaction && hasUnitAction(game, unit, { countHeal: false })) : [];
   const resourceCity = game?.bases.find((base) => base.id === selectedCityId && base.owner === game.playerFaction);
   const availableRecruit = resourceCity && game ? UNIT_BY_TIER[game.playerFaction] : [];
   /** Why a grade cannot be hired yet, e.g. "Requires Networking 2"; null when it is unlocked. */
@@ -717,7 +746,7 @@ function GameApp() {
   const firstCapture = Boolean(game && game.bases.some((base) => base.capture?.faction === game.playerFaction && base.capture.readyTurn <= game.turn));
   const pendingIntro = firstExperience ? "grades" : firstCable ? "cables" : firstDelivery ? "delivery" : firstSocial ? "social" : firstCapture ? "capture" : null;
   useEffect(() => {
-    if (!pendingIntro || welcome || intro || game?.tutorial) return;
+    if (!pendingIntro || welcome || intro || game?.tutorial || game?.debugScenario) return;
     for (const key of ["grades", "cables", "delivery", "social", "capture"] as const) {
       if ((key === "grades" && !firstExperience) || (key === "cables" && !firstCable) || (key === "delivery" && !firstDelivery) || (key === "social" && !firstSocial) || (key === "capture" && !firstCapture)) continue;
       try {
@@ -731,7 +760,7 @@ function GameApp() {
       setIntro(key);
       return;
     }
-  }, [pendingIntro, firstExperience, firstCable, firstDelivery, firstSocial, firstCapture, welcome, intro, game?.tutorial]);
+  }, [pendingIntro, firstExperience, firstCable, firstDelivery, firstSocial, firstCapture, welcome, intro, game?.tutorial, game?.debugScenario]);
   // A new selection closes the order card and leaves throw targeting.
   useEffect(() => { setOrderOpen(false); setThrowMode(false); setStrikeMode(false); setPendingStrike(null); }, [selectedId]);
   const courierUnit = game && selectedUnit && game.playerFaction === "lorgoshki" && selectedUnit.faction === game.playerFaction && selectedUnit.kind !== "virus" ? selectedUnit : undefined;
@@ -744,7 +773,13 @@ function GameApp() {
   /** " tutorial-target" on the UI element the coach points at. */
   const tut = (id: string) => (!replaying && tutorialStep?.target?.ui === id ? " tutorial-target" : "");
   const tutorialBranch = tutorialStep?.expect?.type === "RESEARCH" ? (tutorialStep.expect as { branch?: number }).branch : undefined;
-  const mapOverlay = useMemo(() => ({ roverZones: orderOpen, throwTargets: courierTargets, strikeRange, strikeZone, tutorialTile }), [orderOpen, courierTargets, strikeRange, strikeZone, tutorialTile]);
+  // A selected rover (own, or a visible enemy one) shows its interception zone right away.
+  const zoneRover = !game ? undefined : selectedUnit?.kind === "rover" ? selectedUnit
+    : !selectedUnit && selectedPosition ? units.find((unit) => unit.kind === "rover" && unit.x === selectedPosition.x && unit.y === selectedPosition.y
+      && (revealMap || isUnitVisibleTo(game, game.playerFaction, unit))) : undefined;
+  const roverZoneX = zoneRover?.x, roverZoneY = zoneRover?.y;
+  const mapOverlay = useMemo(() => ({ roverZones: orderOpen, roverZoneAround: roverZoneX === undefined || roverZoneY === undefined ? undefined : { x: roverZoneX, y: roverZoneY }, throwTargets: courierTargets, strikeRange, strikeZone, tutorialTile }),
+    [orderOpen, roverZoneX, roverZoneY, courierTargets, strikeRange, strikeZone, tutorialTile]);
   const orderLock = (item: DeliveryItem): string | null => {
     if (!game || !courierUnit) return null;
     if (!isDeliveryUnlocked(game, item)) return `${text.requires}: ${TECHNOLOGIES[language].lorgoshki[1].name} ${DELIVERY_ITEMS[item].unlockTech?.level}`;
@@ -887,6 +922,7 @@ function GameApp() {
     setIncomeEvents([]);
     setPendingIncome({});
     setMovementEvents([]);
+    setPulseEvents([]);
     setNotices([]);
     setResultPending(false);
     setRevealMap(false);
@@ -907,7 +943,7 @@ function GameApp() {
             <img className="brand-mark" src="./icon-512.png" alt="" />
             <a className="rules-link" href="./rules/"><span aria-hidden="true">?</span>{text.rules}</a>
           </div>
-          <div className="landing-controls"><SoundToggle on={soundOn} toggle={toggleSound} language={language} /><LanguageSwitch language={language} setLanguage={setLanguage} /></div>
+          <div className="landing-controls">{debugMenu && <ScenarioMenu language={language} start={startScenario} />}<SoundToggle on={soundOn} toggle={toggleSound} language={language} /><LanguageSwitch language={language} setLanguage={setLanguage} /></div>
         </header>
         <section className="hero">
           <div className="hero-copy">
@@ -945,6 +981,7 @@ function GameApp() {
                 setIncomeEvents([]);
                 setPendingIncome({});
                 setMovementEvents([]);
+                setPulseEvents([]);
                 setNotices([]);
                 send({ type: "RESUME", state: savedGame });
               }}><span>{text.resume}</span><span>↗</span></button>}
@@ -992,8 +1029,13 @@ function GameApp() {
             <span>DEBUG · {text.revealMap}</span>
             <input type="checkbox" role="switch" checked={revealMap} onChange={(event) => setRevealMap(event.target.checked)} aria-label={text.revealMapHint} />
           </label>}
+          {debugMenu && !game.tutorial && <ScenarioMenu language={language} start={startScenario} inGame />}
+          {game.debugScenario && (() => {
+            const scenario = SCENARIOS.find((entry) => entry.id === game.debugScenario);
+            return scenario ? <div className="scenario-hint" role="note"><strong>DEBUG · {scenario.title[language]}</strong><span>{scenario.hint[language]}</span></div> : null;
+          })()}
           <TutorialCoach game={game} language={language} disabled={replaying} onNext={() => send({ type: "TUTORIAL_NEXT" })} onExit={clearGame} />
-          <MapView game={game} selected={selectedUnit ? { x: selectedUnit.x, y: selectedUnit.y } : selectedPosition} selectedUnitId={selectedId} selectedCityId={resourceCity?.id ?? (!selectedUnit && inspectedBase?.owner === game.botFaction ? inspectedBase.id : null)} language={language} revealMap={revealMap} combatEvents={combatEvents} resourceEvents={resourceEvents} incomeEvents={incomeEvents} movementEvents={movementEvents} courierEvents={courierEvents} overlay={mapOverlay} focusTarget={focusTarget} onFocusArrived={focusArrived} onIncomeArrived={incomeArrived} onResourceArrived={resourceArrived} onAnimationsFinished={animationsFinished} onTileClick={selectTile} onSelectCoffee={(unitId) => { setSelectedCoffeeId(unitId); setSelectedId(null); setSelectedPosition(null); setSelectedCityId(null); setSelectedResource(null); setPanel(null); }} onCapture={openCapture} onCollectCoins={(unitId) => send({ type: "COLLECT_COINS", unitId })} onPromote={(unitId) => send({ type: "PROMOTE", unitId })} onUnitAction={(unitId, action) => send({ type: action, unitId })} />
+          <MapView key={scenarioRun} game={game} selected={selectedUnit ? { x: selectedUnit.x, y: selectedUnit.y } : selectedPosition} selectedUnitId={selectedId} selectedCityId={resourceCity?.id ?? (!selectedUnit && inspectedBase?.owner === game.botFaction ? inspectedBase.id : null)} language={language} revealMap={revealMap} combatEvents={combatEvents} resourceEvents={resourceEvents} incomeEvents={incomeEvents} movementEvents={movementEvents} courierEvents={courierEvents} pulseEvents={pulseEvents} overlay={mapOverlay} focusTarget={focusTarget} onFocusArrived={focusArrived} onIncomeArrived={incomeArrived} onResourceArrived={resourceArrived} onAnimationsFinished={animationsFinished} onTileClick={selectTile} onSelectCoffee={(unitId) => { setSelectedCoffeeId(unitId); setSelectedId(null); setSelectedPosition(null); setSelectedCityId(null); setSelectedResource(null); setPanel(null); }} onCapture={openCapture} onCollectCoins={(unitId) => send({ type: "COLLECT_COINS", unitId })} onPromote={(unitId) => send({ type: "PROMOTE", unitId })} onUnitAction={(unitId, action) => send({ type: action, unitId })} />
           <div className="map-legend"><span><i className="legend-human" />{text.yourTeam}</span><span><i className="legend-enemy" />{text.rival}</span><span><i className="legend-neutral" />{text.neutral}</span><span><i className="legend-fog" />{text.fog}</span></div>
           <div className="map-tip">{text.tip}</div>
           {/* Context cards stack in one column above the action bar, so two at once never cover each other. */}
@@ -1143,15 +1185,16 @@ function GameApp() {
               {DELIVERY_ORDER.map((item) => {
                 const locked = orderLock(item);
                 return <button type="button" key={item} className={`context-option${locked ? " locked-option" : ""}${item === "icedCoffee" ? tut("order") : ""}`} disabled={Boolean(locked) || displayedTokens < DELIVERY_ITEMS[item].cost}
-                  aria-label={`${courierText.itemNames[item]} · ${locked ?? `${DELIVERY_ITEMS[item].cost} ${text.tokens}`}`}
+                  aria-label={`${courierText.itemNames[item]} · ${locked ?? `${DELIVERY_ITEMS[item].cost} ${text.tokens}`} · ${courierText.itemEffects[item]}`} title={courierText.itemEffects[item]}
                   onClick={() => { send({ type: "ORDER", unitId: courierUnit.id, item }); setOrderOpen(false); }}>
-                  <img src={`game-art/world/${COURIER_ITEM_ART[item]}`} alt="" /><strong>{courierText.itemNames[item]} · {DELIVERY_ITEMS[item].cost}</strong><small>{locked ?? courierText.itemEffects[item]}</small>
+                  <img src={`game-art/world/${COURIER_ITEM_ART[item]}`} alt="" /><strong>{courierText.itemNames[item]}</strong><small>{locked ?? `${DELIVERY_ITEMS[item].cost} T`}</small>
                 </button>;
               })}
             </div>}
           </div>}
           {!selectedUnit && !resourceCity && !selectedResource && inspectedTile && (inspectedTile.explored || revealMap) && (inspectedBase || (inspectedTile.poi && !inspectedTile.poiClaimed) || inspectedEnemy) && <div className="context-actions" aria-label={inspectedBase ? (inspectedBase.owner ? text.enemyCompany : text.startupTitle) : inspectedEnemy ? text.opponent : inspectedTile.poi === "treasury" ? text.treasureTitle : text.coffeeTitle}>
             {inspectedEnemy && <div className="context-title">{inspectedEnemy.name[language]} · {unitName(inspectedEnemy.kind)} · {inspectedEnemy.hp}/{UNIT_DEFINITIONS[inspectedEnemy.kind].maxHp} HP{inspectedEnemy.stun === "stunned" ? ` · ${text.stunnedShort}` : ""}</div>}
+            {inspectedEnemy?.kind === "rover" && <div className="context-title">{text.roverZoneHint}</div>}
             {inspectedBase && <><div className="context-title">{inspectedBase.name[language]} · {inspectedBase.owner ? text.enemyCompany : text.startupTitle}</div>
               <div className="context-title">{inspectedBase.owner ? text.enemyCompanyDetail : text.startupDetail}</div>
               {(inspectedBase.usb || inspectedBase.capacityCut) && <div className="context-title income-cut">{[inspectedBase.usb && text.usbEffect.replace("{n}", String(inspectedBase.usb.turnsLeft)), inspectedBase.capacityCut && text.capacityEffect.replace("{n}", String(inspectedBase.capacityCut.turnsLeft))].filter(Boolean).join(" · ")}</div>}
@@ -1170,7 +1213,9 @@ function GameApp() {
             <button type="button" className={`action-button${tut("tech")}`} onClick={() => setPanel("tech")}>◎ {text.openTech}</button>
             <button type="button" className="action-button" onClick={() => setPanel("log")}>☰ {text.openLog}</button>
             <button type="button" className="action-button rules-game-button" onClick={() => setPanel("rules")} aria-label={text.rulesHint}>? <span className="rules-game-label">{text.rules}</span></button>
-            <button type="button" className={`end-turn-button${tut("end-turn")}`} disabled={game.status !== "running" || Boolean(game.pendingProgress?.length)} onClick={() => send({ type: "END_TURN" })}>
+            <button type="button" className={`end-turn-button${idleUnits.length && !game.tutorial ? " units-pending" : " all-done"}${tut("end-turn")}`} disabled={game.status !== "running" || Boolean(game.pendingProgress?.length)}
+              aria-label={idleUnits.length && !game.tutorial ? `${text.endTurn} · ${text.endConfirmText.replace("{n}", String(idleUnits.length))}` : undefined}
+              onClick={() => { if (idleUnits.length && !game.tutorial) setEndConfirm(true); else send({ type: "END_TURN" }); }}>
               <span className="end-turn-label">{text.endTurn}</span><span className="end-turn-arrow" aria-hidden="true">→</span>
             </button>
           </div>
@@ -1194,6 +1239,11 @@ function GameApp() {
           <RulesContent language={language} onClose={() => setPanel(null)} />
         </section>
       </div>}
+      {endConfirm && game.status === "running" && <div className="modal-backdrop" onClick={() => setEndConfirm(false)}><section className="result-modal end-confirm" role="dialog" aria-modal="true" aria-labelledby="end-confirm-title" onClick={(event) => event.stopPropagation()}>
+        <h2 id="end-confirm-title">{text.endConfirmTitle}</h2><p>{text.endConfirmText.replace("{n}", String(idleUnits.length))}</p>
+        <button className="launch-button" type="button" autoFocus onClick={() => setEndConfirm(false)}><span>{text.endConfirmNo}</span><span>↩</span></button>
+        <button className="launch-button resume-button" type="button" onClick={() => { setEndConfirm(false); send({ type: "END_TURN" }); }}><span>{text.endConfirmYes}</span><span>→</span></button>
+      </section></div>}
       {welcome && game.status === "running" && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="welcome-title"><h2 id="welcome-title">{text.welcomeTitle}</h2><p>{text.welcomeText}</p><button className="launch-button" type="button" onClick={() => setWelcome(false)}>{text.close} <span>↗</span></button></section></div>}
       {intro && !welcome && game.status === "running" && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="intro-title"><h2 id="intro-title">{intro === "cables" ? text.cablesTitle : intro === "delivery" ? text.deliveryTitle : intro === "social" ? text.socialTitle : intro === "capture" ? text.captureTitle : text.introTitle}</h2><p>{intro === "cables" ? (game.playerFaction === "robots" ? text.cablesRobotText : text.cablesText) : intro === "delivery" ? (game.playerFaction === "robots" ? text.deliveryRobotText : text.deliveryText) : intro === "social" ? (game.playerFaction === "robots" ? text.socialRobotText : text.socialText) : intro === "capture" ? (game.playerFaction === "robots" ? text.captureRobotText : text.captureText) : game.playerFaction === "robots" ? text.introRobotText : text.introText}</p><button className="launch-button" type="button" onClick={() => setIntro(null)}>{text.gotIt} <span>↗</span></button></section></div>}
       {game.status !== "running" && !resultPending && game.tutorial && <div className="modal-backdrop"><section className="result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title"><div className="coffee-cup">🎓</div><h2 id="result-title">{text.tutorialWonTitle}</h2><p>{text.tutorialWonText}</p><button className="launch-button" type="button" onClick={() => { const played = game.tutorial?.faction ?? faction; clearGame(); setFaction(played); setTimeout(() => startGame(true), 0); }}><span>{text.tutorialPlay}</span><span>↗</span></button><button className="launch-button resume-button" type="button" onClick={clearGame}><span>{text.leave}</span><span>↗</span></button></section></div>}
@@ -1214,6 +1264,17 @@ function EventToast({ notice, language, dismiss }: { notice: GameEvent; language
     return () => window.clearTimeout(timer);
   }, [dismiss, notice.id]);
   return <div className="event-toast">{notice[language]}</div>;
+}
+
+/** Debug: start a ready-made scenario (src/game/scenarios.ts) to check one mechanic without playing a whole game. */
+function ScenarioMenu({ language, start, inGame = false }: { language: "en" | "ru"; start: (id: ScenarioId) => void; inGame?: boolean }) {
+  return <label className={`scenario-menu${inGame ? " in-game" : ""}`}>
+    <span>DEBUG · {language === "ru" ? "Ситуация" : "Scenario"}</span>
+    <select value="" onChange={(event) => { if (event.target.value) start(event.target.value as ScenarioId); }} aria-label={language === "ru" ? "Отладка: начать готовую ситуацию" : "Debug: start a ready-made scenario"}>
+      <option value="">—</option>
+      {SCENARIOS.map((scenario) => <option key={scenario.id} value={scenario.id}>{scenario.title[language]}</option>)}
+    </select>
+  </label>;
 }
 
 function SoundToggle({ on, toggle, language }: { on: boolean; toggle: () => void; language: Language }) {

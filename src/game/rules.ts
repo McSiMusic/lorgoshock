@@ -497,14 +497,18 @@ export function canEnter(state: Pick<GameState, "bases">, unit: Pick<Unit, "kind
   return !base || base.owner === unit.faction;
 }
 
-export function hasUnitAction(state: GameState, unit: Unit): boolean {
+/**
+ * Whether the player's unit can still do something this turn. With `countHeal: false` healing does not count:
+ * a unit that rests the whole turn heals anyway at its end (the End Turn button uses this).
+ */
+export function hasUnitAction(state: GameState, unit: Unit, { countHeal = true }: { countHeal?: boolean } = {}): boolean {
   if (state.status !== "running" || unit.faction !== state.playerFaction) return false;
   if (state.units.some((target) => canAttack(state, unit, target)) || canPromote(state, unit)) return true;
   if (strikeTargets(state, unit).some((cell) => strikePreview(state, unit, cell).length)) return true;
   if (canInfect(state, unit) || canReboot(state, unit) || canSecurityCheck(state, unit)) return true;
   if (throwTargets(state, unit).length) return true;
   if (unit.moved || unit.attacked) return false;
-  if (healingAmount(state, unit) > 0) return true;
+  if (countHeal && healingAmount(state, unit) > 0) return true;
   if (state.bases.some((base) => base.capture?.unitId === unit.id && base.capture.readyTurn <= state.turn)) return true;
   if (state.coffeeBreaks.some((visit) => visit.unitId === unit.id && visit.readyTurn <= state.turn && visit.x === unit.x && visit.y === unit.y)
     || state.coinVisits.some((visit) => visit.unitId === unit.id && visit.readyTurn <= state.turn && visit.x === unit.x && visit.y === unit.y)) return true;

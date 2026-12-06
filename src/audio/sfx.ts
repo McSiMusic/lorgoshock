@@ -25,7 +25,28 @@ const SAMPLES: Partial<Record<`${SoundId}:${Faction}`, string>> = {
   "research:lorgoshki": "lorgo-research.ogg", // leafing through "How to pass the interview"
   "captureStart:lorgoshki": "lorgo-capture-start.ogg", // the door to the HR office
   "levelUp:lorgoshki": "lorgo-level-up.ogg",
+  "captured:lorgoshki": "lorgo-captured.ogg", // the new office door shuts behind you
+  "promote:lorgoshki": "lorgo-promote.ogg",
+  "coffee:lorgoshki": "lorgo-coffee.ogg", // a mug on a saucer
+  "heal:lorgoshki": "lorgo-heal.ogg", // a plaster and a hoodie
+  "courierFail:lorgoshki": "lorgo-courier-fail.ogg",
+  "step:robots": "robot-step.ogg", // metal feet
+  "hit:robots": "robot-hit.ogg",
+  "bridge:robots": "robot-bridge.ogg",
+  "harvest:robots": "robot-harvest.ogg",
+  "hire:robots": "robot-hire.ogg", // a unit switched on
+  "research:robots": "robot-research.ogg",
+  "levelUp:robots": "robot-level-up.ogg",
+  "promote:robots": "robot-promote.ogg",
+  "heal:robots": "robot-heal.ogg",
+  "captureStart:robots": "robot-capture-start.ogg",
+  "captured:robots": "robot-captured.ogg",
+  "coins:robots": "robot-coins.ogg",
+  "income:robots": "robot-income.ogg",
 };
+
+/** Library samples are mastered loud: they play a bit under the synth so the mix stays even. */
+const SAMPLE_GAIN = 0.7;
 
 let context: AudioContext | null = null;
 let master: GainNode | null = null;
@@ -52,7 +73,8 @@ export function setSoundEnabled(on: boolean): void {
     if (!Ctor) return;
     context = new Ctor();
     master = context.createGain();
-    master.gain.value = 0.8;
+    // Kept low: the game is played in long sessions, often next to other sounds.
+    master.gain.value = 0.45;
     // A gentle limiter: many cues at once (a bot step with a strike and a death) must not clip.
     const limiter = context.createDynamicsCompressor();
     limiter.threshold.value = -10;
@@ -97,7 +119,7 @@ export function playCues(cues: SoundCue[], options: { quiet?: boolean } = {}): v
     if (now - (lastPlayed.get(key) ?? -1) < 0.09) return;
     lastPlayed.set(key, now);
     const out = context!.createGain();
-    out.gain.value = options.quiet ? 0.6 : 1;
+    out.gain.value = options.quiet ? 0.5 : 1;
     out.connect(effects!);
     const at = now + 0.02 + index * 0.07;
     const sample = SAMPLES[key as keyof typeof SAMPLES];
@@ -105,7 +127,9 @@ export function playCues(cues: SoundCue[], options: { quiet?: boolean } = {}): v
     if (buffer instanceof AudioBuffer) {
       const source = context!.createBufferSource();
       source.buffer = buffer;
-      source.connect(out);
+      const level = context!.createGain();
+      level.gain.value = SAMPLE_GAIN;
+      source.connect(level).connect(out);
       source.start(at);
     } else {
       RECIPES[cue.id](new Synth(context!, out, at), cue.faction);

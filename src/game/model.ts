@@ -126,6 +126,11 @@ export type Tile = {
 export type ResourceEvent = { id: number; x: number; y: number; baseId: string; cost: number; progress: number };
 export type PendingProgress = ResourceEvent & { faction: Faction };
 export type IncomeEvent = { id: number; x: number; y: number; amount: number };
+/**
+ * A scan wave for the map (UI only): a security audit sweeping its radius ("security"),
+ * or a hidden virus being spotted on its tile ("spotted"). `found` lists the units it exposed.
+ */
+export type PulseEvent = { id: number; x: number; y: number; radius: number; kind: "security" | "spotted"; found: string[] };
 export type MovementEvent = { id: number; unitId: string; from: { x: number; y: number }; to: { x: number; y: number }; path: Array<{ x: number; y: number }> };
 export type BotAction = {
   position: { x: number; y: number };
@@ -134,6 +139,7 @@ export type BotAction = {
   combatEvents: CombatEvent[];
   resourceEvents: ResourceEvent[];
   movementEvents: MovementEvent[];
+  pulseEvents: PulseEvent[];
   events: GameEvent[];
 };
 export type PoiVisit = { x: number; y: number; unitId: string; readyTurn: number };
@@ -165,6 +171,8 @@ export type GameState = {
   ai?: Partial<Record<Faction, AiMemory>>;
   /** A scripted tutorial game (`src/game/tutorial.ts`): only the current step's command is accepted. */
   tutorial?: { faction: Faction; step: number };
+  /** A debug scenario (`src/game/scenarios.ts`): a ready-made position; never written to the real save. */
+  debugScenario?: string;
   status: "running" | "won" | "lost";
 };
 

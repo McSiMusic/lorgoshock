@@ -14,7 +14,7 @@ const files = {
 } as const;
 
 describe("building footprint layout", () => {
-  it.each(Object.keys(sizes) as Array<keyof typeof sizes>)("centers %s on its tile at every map scale", (kind) => {
+  it.each(Object.keys(sizes) as Array<keyof typeof sizes>)("centers %s on its tile and fills it with the foundation at every map scale", (kind) => {
     const [width, height] = sizes[kind];
     const png = readFileSync(join(process.cwd(), "public", "game-art", "world", `${files[kind]}.png`));
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([width, height]);
@@ -30,8 +30,12 @@ describe("building footprint layout", () => {
       for (const point of points) {
         const x = (point.x - layout.anchorX * width) * layout.scale;
         const y = (point.y - layout.anchorY * height) * layout.scale;
-        expect(Math.abs(x) / tileWidth + Math.abs(y) / tileHeight).toBeLessThanOrEqual(1);
+        expect(Math.abs(x) / tileWidth + Math.abs(y) / tileHeight).toBeLessThanOrEqual(1 + 1e-9);
       }
+      // The foundation fills the tile: its widest corner touches the tile's edge.
+      const reach = points.map((point) => Math.abs((point.x - layout.anchorX * width) * layout.scale) / tileWidth
+        + Math.abs((point.y - layout.anchorY * height) * layout.scale) / tileHeight);
+      expect(Math.max(...reach)).toBeCloseTo(1, 6);
     }
   });
 

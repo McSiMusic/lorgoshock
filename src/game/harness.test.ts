@@ -7,7 +7,7 @@ import { checkInvariants } from "./invariants";
 import type { GameState } from "./model";
 import { playReplay } from "./replay";
 import { renderMarkdown, summarize } from "./report";
-import { createGame, isExplored } from "./rules";
+import { createGame, healingAmount, isExplored } from "./rules";
 import { savedGameSchema } from "./save";
 import { playGame } from "./sim";
 import { stateHash } from "./testing/hash";
@@ -75,6 +75,25 @@ describe("applyCommand", () => {
     expect(afterBot.state.turn).toBe(2);
     expect(afterBot.state.tokens.lorgoshki).toBe(start.tokens.lorgoshki + 2);
     expect(afterBot.state.units.every((unit) => !unit.moved && !unit.attacked)).toBe(true);
+  });
+
+  it("heals a wounded unit that rested the whole turn, but not one that moved or is stunned", () => {
+    const start = createGame("auto-rest", 8, "lorgoshki");
+    const resting = start.units.find((unit) => unit.faction === "lorgoshki")!;
+    resting.hp = 4;
+    const expected = 4 + healingAmount(start, resting);
+    const moved = structuredClone(resting);
+    Object.assign(moved, { id: "moved-twin", x: resting.x === 0 ? 1 : resting.x - 1, hp: 4, moved: true });
+    const stunned = { ...structuredClone(resting), id: "stunned-twin", x: resting.x === 7 ? 6 : resting.x + 1, hp: 4, moved: true, attacked: true, stun: "stunned" as const };
+    start.units.push(moved, stunned);
+    const result = applyCommand(start, { type: "END_TURN" });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const after = (id: string) => result.state.units.find((unit) => unit.id === id)!.hp;
+    expect(after(resting.id)).toBe(expected);
+    expect(after("moved-twin")).toBe(4);
+    expect(after("stunned-twin")).toBe(4);
+    expect(result.state.logs.some((entry) => /rested/.test(entry.en))).toBe(true);
   });
 
   it("rejects commands after the game is over", () => {
