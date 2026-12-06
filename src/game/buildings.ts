@@ -12,7 +12,7 @@ export const BUILDING_FOOTPRINTS: Record<BuildingKind, Footprint> = {
   robot1: { left: 5, right: 459, sidesY: 326, frontX: 232, frontY: 454 },
   robot2: { left: 5, right: 416, sidesY: 386, frontX: 211, frontY: 506 },
   robot3: { left: 5, right: 207, sidesY: 449, frontX: 106, frontY: 506 },
-  coffee: { left: 18, right: 226, sidesY: 176, frontX: 130, frontY: 249 },
+  coffee: { left: 5, right: 213, sidesY: 192, frontX: 109, frontY: 250 },
 };
 
 export function buildingKind(base: Base): Exclude<BuildingKind, "coffee"> {
