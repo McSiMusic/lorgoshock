@@ -5,13 +5,13 @@ type BuildingKind = "garage" | "human1" | "human2" | "human3" | "robot1" | "robo
 
 // Contact points are measured in the original PNGs, not their transparent bounding boxes.
 export const BUILDING_FOOTPRINTS: Record<BuildingKind, Footprint> = {
-  garage: { left: 20, right: 470, sidesY: 374, frontX: 276, frontY: 454 },
-  human1: { left: 8, right: 504, sidesY: 267, frontX: 257, frontY: 408 },
-  human2: { left: 18, right: 432, sidesY: 412, frontX: 253, frontY: 503 },
-  human3: { left: 12, right: 211, sidesY: 458, frontX: 116, frontY: 510 },
-  robot1: { left: 25, right: 487, sidesY: 370, frontX: 275, frontY: 459 },
-  robot2: { left: 16, right: 446, sidesY: 414, frontX: 227, frontY: 509 },
-  robot3: { left: 5, right: 222, sidesY: 460, frontX: 114, frontY: 511 },
+  garage: { left: 5, right: 461, sidesY: 342, frontX: 233, frontY: 468 },
+  human1: { left: 5, right: 414, sidesY: 297, frontX: 209, frontY: 408 },
+  human2: { left: 16, right: 358, sidesY: 408, frontX: 187, frontY: 506 },
+  human3: { left: 5, right: 183, sidesY: 456, frontX: 94, frontY: 506 },
+  robot1: { left: 5, right: 459, sidesY: 326, frontX: 232, frontY: 454 },
+  robot2: { left: 5, right: 416, sidesY: 386, frontX: 211, frontY: 506 },
+  robot3: { left: 5, right: 207, sidesY: 449, frontX: 106, frontY: 506 },
   coffee: { left: 18, right: 226, sidesY: 176, frontX: 130, frontY: 249 },
 };
 
