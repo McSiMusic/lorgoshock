@@ -138,8 +138,10 @@ export type IncomeEvent = { id: number; x: number; y: number; amount: number };
  * lands on x/y, then the wave), or a short circuit on an infected cable (`amount` HP lost at the start of `turnOf`'s turn).
  */
 export type PulseEvent = {
-  id: number; x: number; y: number; radius: number; kind: "security" | "spotted" | "strike" | "shock"; found: string[];
+  id: number; x: number; y: number; radius: number; kind: "security" | "spotted" | "strike" | "shock" | "reboot"; found: string[];
   from?: { x: number; y: number }; amount?: number; turnOf?: Faction;
+  /** "reboot": the cleared cables' routes (company to company, in order) or the rebooted company's tile; x/y is the rebooter. */
+  cells?: Array<{ x: number; y: number }>;
 };
 export type MovementEvent = { id: number; unitId: string; from: { x: number; y: number }; to: { x: number; y: number }; path: Array<{ x: number; y: number }> };
 export type BotAction = {

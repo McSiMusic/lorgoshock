@@ -853,7 +853,8 @@ html:has(.rules-page), body:has(.rules-page) {
   gap: 6px;
   pointer-events: none;
 }
-.event-queue.under-coach { top: calc(var(--coach-bottom, 200px) + 8px); left: 50%; right: auto; transform: translateX(-50%); }
+/* In the tutorial the log toasts stay where they are but slip under the coach's card (it always stays readable). */
+.event-queue.under-coach { z-index: 3; }
 .event-toast {
   padding: 10px 13px;
   color: #fff3cc;

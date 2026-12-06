@@ -775,19 +775,6 @@ function GameApp() {
   const strikeRange = useMemo(() => (game && strikeUnit && strikeReady ? strikeTargets(game, strikeUnit).filter((tile) => !canMoveTo(game, strikeUnit, tile)) : []), [game, strikeUnit, strikeReady]);
   const tutorialStep = game ? currentTutorialStep(game) : null;
   const tutorialTile = !replaying && game?.status === "running" ? tutorialStep?.target?.tile : undefined;
-  // In the tutorial the log toasts go right under the coach's card, not over it: track where the card ends.
-  const tutorialOn = Boolean(game?.tutorial);
-  useEffect(() => {
-    if (!tutorialOn) return;
-    const coach = document.querySelector<HTMLElement>(".tutorial-coach");
-    if (!coach || typeof ResizeObserver === "undefined") return;
-    const place = () => document.documentElement.style.setProperty("--coach-bottom", `${coach.getBoundingClientRect().bottom}px`);
-    const observer = new ResizeObserver(place);
-    observer.observe(coach);
-    window.addEventListener("resize", place);
-    place();
-    return () => { observer.disconnect(); window.removeEventListener("resize", place); };
-  }, [tutorialOn]);
   /** " tutorial-target" on the UI element the coach points at. */
   const tut = (id: string) => (!replaying && tutorialStep?.target?.ui === id ? " tutorial-target" : "");
   const tutorialBranch = tutorialStep?.expect?.type === "RESEARCH" ? (tutorialStep.expect as { branch?: number }).branch : undefined;
@@ -1031,9 +1018,6 @@ function GameApp() {
           <button type="button" className="leave-button" onClick={clearGame}>{text.leave} ↗</button>
         </div>
       </header>
-      <div className={`event-queue${game.tutorial ? " under-coach" : ""}`} aria-live="polite" aria-relevant="additions">
-        {notices.slice(0, 2).map((notice) => <EventToast key={notice.id} notice={notice} language={language} dismiss={dismissNotice} />)}
-      </div>
       {storageError && <div className="save-warning" role="alert">{text[storageError]}</div>}
       <section className="game-layout">
         <div className="map-column">
@@ -1046,6 +1030,10 @@ function GameApp() {
             const scenario = SCENARIOS.find((entry) => entry.id === game.debugScenario);
             return scenario ? <div className="scenario-hint" role="note"><strong>DEBUG · {scenario.title[language]}</strong><span>{scenario.hint[language]}</span></div> : null;
           })()}
+          {/* Same stacking context as the coach (.game-layout is one), so in the tutorial the toasts can sit under its card. */}
+          <div className={`event-queue${game.tutorial ? " under-coach" : ""}`} aria-live="polite" aria-relevant="additions">
+            {notices.slice(0, 2).map((notice) => <EventToast key={notice.id} notice={notice} language={language} dismiss={dismissNotice} />)}
+          </div>
           <TutorialCoach game={game} language={language} disabled={replaying} onNext={() => send({ type: "TUTORIAL_NEXT" })} onExit={clearGame} />
           <MapView key={scenarioRun} game={game} selected={selectedUnit ? { x: selectedUnit.x, y: selectedUnit.y } : selectedPosition} selectedUnitId={selectedId} selectedCityId={resourceCity?.id ?? (!selectedUnit && inspectedBase?.owner === game.botFaction ? inspectedBase.id : null)} language={language} revealMap={revealMap} combatEvents={combatEvents} resourceEvents={resourceEvents} incomeEvents={incomeEvents} movementEvents={movementEvents} courierEvents={courierEvents} pulseEvents={pulseEvents} overlay={mapOverlay} focusTarget={focusTarget} onFocusArrived={focusArrived} onIncomeArrived={incomeArrived} onResourceArrived={resourceArrived} onAnimationsFinished={animationsFinished} onTileClick={selectTile} onSelectCoffee={(unitId) => { setSelectedCoffeeId(unitId); setSelectedId(null); setSelectedPosition(null); setSelectedCityId(null); setSelectedResource(null); setPanel(null); }} onCapture={openCapture} onCollectCoins={(unitId) => send({ type: "COLLECT_COINS", unitId })} onPromote={(unitId) => send({ type: "PROMOTE", unitId })} onUnitAction={(unitId, action) => send({ type: action, unitId })} />
           <div className="map-legend"><span><i className="legend-human" />{text.yourTeam}</span><span><i className="legend-enemy" />{text.rival}</span><span><i className="legend-neutral" />{text.neutral}</span><span><i className="legend-fog" />{text.fog}</span></div>

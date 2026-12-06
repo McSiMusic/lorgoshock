@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Application, Assets, BitmapFont, BitmapText, Container, Graphics, Sprite, Text, Texture, TilingSprite } from "pixi.js";
-import { OutlineFilter } from "pixi-filters";
 import { createIsometricGrid, fleePosition, initialMapZoom, screenToTile, tileCenter } from "../game/isometric";
 import { buildingKind, buildingLayout, type TerrainKind } from "../game/buildings";
 import { BOT_FOCUS_DURATION, COMBAT_DURATION, FOG_REVEAL_DURATION, INCOME_DURATION, RESOURCE_ARRIVAL, RESOURCE_DURATION, TRANSFORMATION_DURATION, advancePosition, fogRevealAlpha, incomeCoinAmount, incomeCoinCount, incomeCoinProgress, resourceStarProgress, transformationFrame } from "../game/animation";
@@ -289,6 +288,8 @@ type GameArt = { [K in keyof typeof ART_FILES.units | keyof typeof ART_FILES.wor
  * every redrawn frame: gigabytes within a minute of animation on a phone, then Chrome crashed.
  */
 const HP_FONT = "lorgoshock-hp";
+/** Height of the health number under a unit, in world units (the attack preview is sized from it). */
+const hpNumberHeight = (size: number) => Math.max(8, Math.min(size * 0.24, 22));
 let hpFontInstalled = false;
 function hpFont(): string {
   if (!hpFontInstalled) {
@@ -299,15 +300,59 @@ function hpFont(): string {
   return HP_FONT;
 }
 
-let whiteOutline: OutlineFilter | undefined;
-function outline(): OutlineFilter {
-  if (!whiteOutline) {
-    whiteOutline = new OutlineFilter({ thickness: 2, color: 0xffffff, alpha: 0.9, quality: 0.2 });
-    // Every outlined sprite is an extra render pass at this resolution, every frame of an animation. It used to be
-    // twice the screen density (×6 on a 3× phone): phones ran out of video memory and the map went white.
-    whiteOutline.resolution = Math.min(2, window.devicePixelRatio || 1);
+/**
+ * White outline without a filter: a white silhouette of the texture (built once per texture on a canvas) is laid
+ * eight times, shifted, under the sprite. A filter rendered the sprite into an offscreen texture and stretched it back,
+ * which blurred units and icons on phones (and cost a render pass per sprite per frame).
+ */
+const silhouettes = new WeakMap<Texture, Texture>();
+function silhouetteOf(texture: Texture): Texture | null {
+  const cached = silhouettes.get(texture);
+  if (cached) return cached;
+  const resource = texture.source.resource as CanvasImageSource | undefined;
+  if (!resource || typeof document === "undefined") return null;
+  const { x, y, width, height } = texture.frame;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width));
+  canvas.height = Math.max(1, Math.round(height));
+  const context = canvas.getContext("2d");
+  if (!context) return null;
+  context.drawImage(resource, x, y, width, height, 0, 0, canvas.width, canvas.height);
+  context.globalCompositeOperation = "source-in";
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  const silhouette = Texture.from(canvas);
+  silhouettes.set(texture, silhouette);
+  return silhouette;
+}
+/** Outline width in world units: about 1.6 screen pixels at the zoom of the last dynamic redraw. */
+let outlineWidth = 1.2;
+/**
+ * Resolution for Text drawn in the world: world text is small (a font size of ~13/zoom) and the zoom stretches it,
+ * so it is rasterized at zoom × screen density to stay crisp. Set on every dynamic redraw.
+ */
+let worldTextResolution = 2;
+/** Wraps a sprite with its outline: returns a container at the sprite's place (put that in the scene instead). */
+function outlined(sprite: Sprite, alpha = 0.9): Container {
+  const holder = new Container();
+  holder.position.copyFrom(sprite.position);
+  sprite.position.set(0, 0);
+  const silhouette = silhouetteOf(sprite.texture);
+  if (silhouette) {
+    const ring = new Container();
+    ring.alpha = alpha;
+    for (let i = 0; i < 8; i++) {
+      const angle = (i * Math.PI) / 4;
+      const copy = new Sprite(silhouette);
+      copy.anchor.copyFrom(sprite.anchor);
+      copy.scale.set(sprite.scale.x * (sprite.texture.frame.width / silhouette.frame.width), sprite.scale.y * (sprite.texture.frame.height / silhouette.frame.height));
+      copy.position.set(Math.cos(angle) * outlineWidth, Math.sin(angle) * outlineWidth);
+      ring.addChild(copy);
+    }
+    holder.addChild(ring);
   }
-  return whiteOutline;
+  holder.addChild(sprite);
+  return holder;
 }
 
 async function loadGameArt(onProgress: (progress: number) => void): Promise<GameArt> {
@@ -542,8 +587,7 @@ function drawBase(root: Container, grid: ReturnType<typeof createIsometricGrid>,
   city.anchor.set(layout.anchorX, layout.anchorY);
   city.position.set(x, y);
   city.scale.set(layout.scale);
-  root.addChild(city);
-  if (base.rank >= 4 && base.owner) city.filters = [outline()];
+  root.addChild(base.rank >= 4 && base.owner ? outlined(city) : city);
 }
 
 function getUnitTexture(art: GameArt, unit: Unit): Texture {
@@ -600,6 +644,7 @@ function drawUnit(
   position?: { x: number; y: number },
   forceVisible = false,
   showShield = true,
+  floatingIcons?: FloatingIcon[],
 ): void {
   const tile = game.tiles[unit.y * game.size + unit.x];
   if (!tile) return;
@@ -637,24 +682,16 @@ function drawUnit(
 
   const isHuman = unit.faction === game.playerFaction;
   root.addChild(characterDetails);
-  if (!attackable && canAct) character.filters = [outline()];
   if (unit.coffeeMovementBoost || (unit.coffeeBoostTurn === game.turn && !unit.moved)) {
-    const wind = new Graphics();
-    for (let i = 0; i < 3; i++) {
-      const shift = (performance.now() / 12 + i * size * 0.45) % (size * 1.8);
-      wind.moveTo(x - size + shift, y - unitTileHeight * (0.6 + i * 0.55))
-        .lineTo(x - size + shift + size * 0.35, y - unitTileHeight * (0.6 + i * 0.55))
-        .stroke({ color: 0xb7f7ff, alpha: 0.8, width: Math.max(1, size * 0.05) });
-    }
-    root.addChild(wind);
+    drawSpeedGhosts(root, unit, character, x, y, size, floatingIcons);
   }
-  root.addChild(character);
+  root.addChild(!attackable && canAct ? outlined(character) : character);
   // Health as a plain number with a dark outline (a bitmap font: glyphs are cached, cheap to redraw every frame).
   // Faction colour as the fill; a wounded unit's number turns red-ish so damage reads at a glance.
   const wounded = unit.hp < UNIT_DEFINITIONS[unit.kind].maxHp;
   const hpFill = wounded ? 0xff8a7a : isHuman ? 0xffdf68 : 0x63ffe1;
   const hpText = new BitmapText({ text: String(unit.hp), style: { fontFamily: hpFont(), fontSize: 28 } });
-  const hpHeight = Math.max(8, Math.min(size * 0.24, 22));
+  const hpHeight = hpNumberHeight(size);
   hpText.scale.set(hpHeight / 28);
   hpText.tint = hpFill;
   hpText.anchor.set(0.5, 0.5);
@@ -683,7 +720,51 @@ type Transformation = { started: number; previous: Base };
  * Sprites animated by the always-running ticker, without redrawing the scene (that runs only while something on the
  * map moves). A badge bobs; with `animate`, the sprite runs its own loop (sweat drops, a pulsing hint).
  */
-type FloatingIcon = { sprite: Container; y: number; phase: number; amplitude: number; animate?: (now: number) => void };
+/**
+ * Speed boost as an afterimage made from the unit's own sprite (no extra art). While the unit moves, three cyan copies
+ * trail behind it on the spots it just passed, each fainter; at rest one translucent clone breathes just behind it.
+ * Trails are screen positions per unit, kept only for rendering (no game state).
+ */
+const speedTrails = new Map<string, Array<{ x: number; y: number; t: number }>>();
+const GHOST_STEPS = [70, 140, 210];
+function drawSpeedGhosts(root: Container, unit: Unit, character: Sprite, x: number, y: number, size: number, floatingIcons?: FloatingIcon[]): void {
+  const now = performance.now();
+  const trail = (speedTrails.get(unit.id) ?? []).filter((point) => now - point.t < 400);
+  const last = trail.at(-1);
+  const stepped = !last || Math.hypot(last.x - x, last.y - y) > 0.5;
+  if (stepped) trail.push({ x, y, t: now });
+  speedTrails.set(unit.id, trail);
+  const ghost = (alpha: number) => {
+    const copy = new Sprite(character.texture);
+    copy.anchor.copyFrom(character.anchor);
+    copy.scale.copyFrom(character.scale);
+    copy.tint = 0x7ff6ff;
+    copy.alpha = alpha;
+    root.addChild(copy);
+    return copy;
+  };
+  // Moving = this frame moved it and the previous frame did too (a redraw after it stopped shows the resting clone).
+  const moving = stepped && trail.length > 1 && now - trail[trail.length - 2].t < 150;
+  if (moving) {
+    GHOST_STEPS.forEach((delay, index) => {
+      // The newest recorded point at least `delay` ms old: where the unit was a moment ago.
+      const point = [...trail].reverse().find((entry) => now - entry.t >= delay) ?? trail[0];
+      if (Math.hypot(point.x - x, point.y - y) < 1) return;
+      ghost(0.42 - index * 0.13).position.set(point.x, point.y);
+    });
+    return;
+  }
+  const clone = ghost(0.25);
+  clone.position.set(x - size * 0.16, y);
+  floatingIcons?.push({ sprite: clone, y, phase: 0, amplitude: 0, animate: (time) => {
+    const wave = 0.5 + 0.5 * Math.sin(time / 420);
+    clone.x = x - size * (0.1 + 0.12 * wave);
+    clone.alpha = 0.14 + 0.16 * wave;
+  } });
+}
+
+/** `rotation`: the sprite's own turn (an arrow flipped to point up); the bob only wobbles around it. */
+type FloatingIcon = { sprite: Container; y: number; phase: number; amplitude: number; rotation?: number; animate?: (now: number) => void };
 
 function drawStaticWorld(
   root: Container,
@@ -932,6 +1013,8 @@ function drawLatest(
   const struck = new Set(combatGroup.map((event) => event.defender.id));
   clearLayer(root);
   floatingIcons.length = 0;
+  outlineWidth = 1.6 / zoom;
+  worldTextResolution = Math.min(8, Math.max(1, zoom * app.renderer.resolution));
   world.pivot.set(app.screen.width / 2, app.screen.height / 2);
   world.position.set(app.screen.width / 2 + pan.x, app.screen.height / 2 + pan.y);
   world.scale.set(zoom);
@@ -1044,7 +1127,7 @@ function drawLatest(
     if (unit.id === selectedUnitId) continue;
     if (fighting.has(unit.id)) continue;
     const attackable = Boolean(playerUnit && canAttack(game, playerUnit, unit));
-    drawUnit(root, grid, unit, game, art, attackable, animatedPositions.get(unit.id), revealMap);
+    drawUnit(root, grid, unit, game, art, attackable, animatedPositions.get(unit.id), revealMap, true, floatingIcons);
     if (attackable && playerUnit && playerUnit.kind !== "chatbot" && damage(playerUnit, unit, game) >= unit.hp) {
       // Sweat: the hit would be lethal. Three small drops off the head, looping in the ticker for as long as it shows.
       const { x, y, size, tileHeight } = unitPlacement(grid, game, unit);
@@ -1065,8 +1148,6 @@ function drawLatest(
         floatingIcons.push({ sprite: drop, y: drop.y, phase: 0, amplitude: 0, animate });
       }
     }
-    // Drawn after the sweat drops so the numbers stay on top.
-    if (attackable && playerUnit && playerUnit.kind !== "chatbot") drawAttackPreview(root, grid, game, playerUnit, unit, zoom);
   }
   // Thrown effects on companies: a USB stick and/or a capacity cut over the building.
   for (const base of game.bases) {
@@ -1108,9 +1189,15 @@ function drawLatest(
     root.addChild(bar);
   }
   if (playerUnit && !fighting.has(playerUnit.id)) {
-    drawUnit(root, grid, playerUnit, game, art, false, animatedPositions.get(playerUnit.id), revealMap);
+    drawUnit(root, grid, playerUnit, game, art, false, animatedPositions.get(playerUnit.id), revealMap, true, floatingIcons);
   }
   if (combat && selectedInCombat) for (const event of combat.group) drawCombat(root, grid, game, art, event, combat.progress);
+  // Attack previews after every unit (and its sweat drops), so no other unit covers the numbers.
+  if (playerUnit && playerUnit.kind !== "chatbot") {
+    for (const unit of game.units) {
+      if (unit.id !== playerUnit.id && !fighting.has(unit.id) && canAttack(game, playerUnit, unit)) drawAttackPreview(root, grid, game, playerUnit, unit);
+    }
+  }
   // Badges over units, after every unit (the selected one too), so no unit covers someone's badge: one row right
   // above each unit's head (actions first, then statuses).
   const badges = unitBadges(game, revealMap, playerUnit ?? undefined);
@@ -1125,13 +1212,21 @@ function drawLatest(
     list.forEach((badge, index) => {
       const frame = frames[index];
       const icon = addWorldSprite(root, art[badge.texture], frame.x, frame.y, frame.size, frame.size, badge.alpha ?? 1);
-      if (badge.tap) icon.filters = [outline()];
-      if (badge.pulse) floatingIcons.push({ sprite: icon, y: frame.y, phase, amplitude: 0, animate: (now) => { icon.alpha = 0.55 + Math.sin(now / 300) * 0.2; } });
-      else floatingIcons.push({ sprite: icon, y: frame.y, phase, amplitude: 2.5 / zoom });
+      // A tappable badge gets the outline; the floating bob then moves the whole outlined group.
+      let floating: Container = icon;
+      if (badge.tap) {
+        root.removeChild(icon);
+        floating = root.addChild(outlined(icon));
+      }
+      if (badge.pulse) floatingIcons.push({ sprite: floating, y: frame.y, phase, amplitude: 0, animate: (now) => { icon.alpha = 0.55 + Math.sin(now / 300) * 0.2; } });
+      else floatingIcons.push({ sprite: floating, y: frame.y, phase, amplitude: 2.5 / zoom });
       if (badge.label) {
-        const label = new Text({ text: badge.label, style: { fontFamily: "monospace", fontWeight: "700", fontSize: Math.max(9, frame.size * 0.55), fill: 0xfff3a0, stroke: { color: 0x111820, width: 3 } } });
-        label.anchor.set(0, 1);
-        label.position.set(frame.x + frame.size * 0.3, frame.y - frame.size * 0.55);
+        // A small digit on the icon's top-right corner, in the same crisp bitmap font as the health numbers.
+        const label = new BitmapText({ text: badge.label, style: { fontFamily: hpFont(), fontSize: 28 } });
+        label.scale.set((frame.size * 0.42) / 28);
+        label.tint = 0xffe46a;
+        label.anchor.set(0.5, 0.5);
+        label.position.set(frame.x + frame.size * 0.42, frame.y - frame.size * 0.86);
         root.addChild(label);
       }
     });
@@ -1165,19 +1260,21 @@ function drawLatest(
  * Attack preview over a target in range: "−damage" and, if it survives and can answer, "↩counterattack"
  * (red with a skull when the answer would kill the attacker). Polytopia-style combat makes the answer matter.
  */
-function drawAttackPreview(root: Container, grid: ReturnType<typeof createIsometricGrid>, game: GameState, attacker: Unit, target: Unit, zoom: number): void {
+function drawAttackPreview(root: Container, grid: ReturnType<typeof createIsometricGrid>, game: GameState, attacker: Unit, target: Unit): void {
   const dealt = damage(attacker, target, game);
   const survives = dealt < target.hp;
   const back = survives && canCounterattack(game, target, gridDistance(attacker, target))
     ? retaliation(attacker, { ...target, hp: target.hp - dealt }, game) : 0;
   const deadly = back >= attacker.hp;
   const { x, y, size, tileHeight } = unitPlacement(grid, game, target);
-  const fontSize = Math.max(13 / zoom, Math.min(size * 0.42, 20 / zoom));
-  const style = (fill: number) => ({ fontFamily: "monospace", fontWeight: "700" as const, fontSize, fill, stroke: { color: 0x111820, width: Math.max(2, fontSize * 0.28) } });
-  const hit = new Text({ text: `−${dealt}`, style: style(0xffe26e) });
+  // 30% smaller than the health number under the unit, and scaled with the map exactly like it.
+  const fontSize = hpNumberHeight(size) * 0.7;
+  const style = (fill: number) => ({ fontFamily: "Arial", fontWeight: "900" as const, fontSize, fill, stroke: { color: 0x111820, width: Math.max(2, fontSize * 0.24), join: "round" as const } });
+  const hit = new Text({ text: `−${dealt}`, resolution: worldTextResolution, style: style(0xffe26e) });
   const parts: Text[] = [hit];
-  if (back > 0) parts.push(new Text({ text: `   ↩${back}${deadly ? " ☠" : ""}`, style: style(deadly ? 0xff4d4d : 0xffb0a0) }));
-  const width = parts.reduce((sum, part) => sum + part.width, 0);
+  if (back > 0) parts.push(new Text({ text: `↩${back}${deadly ? " ☠" : ""}`, resolution: worldTextResolution, style: style(deadly ? 0xff4d4d : 0xffb0a0) }));
+  const gap = fontSize * 0.45;
+  const width = parts.reduce((sum, part) => sum + part.width, 0) + gap * (parts.length - 1);
   let left = x - width / 2;
   const top = y - tileHeight * (UNIT_HEIGHT + 0.55);
   const pad = fontSize * 0.25;
@@ -1188,7 +1285,7 @@ function drawAttackPreview(root: Container, grid: ReturnType<typeof createIsomet
   for (const part of parts) {
     part.anchor.set(0, 1);
     part.position.set(left, top);
-    left += part.width;
+    left += part.width + gap;
     root.addChild(part);
   }
 }
@@ -1223,7 +1320,7 @@ function drawHeal(root: Container, grid: ReturnType<typeof createIsometricGrid>,
     root.addChild(tool);
   }
   const fontSize = Math.max(12 / zoom, Math.min(size * 0.32, 18 / zoom));
-  const label = new Text({ text: `+${heal.amount}`, style: { fontFamily: "monospace", fontWeight: "700", fontSize, fill: 0x7dff9a, stroke: { color: 0x0d1520, width: Math.max(2, fontSize * 0.28) } } });
+  const label = new Text({ text: `+${heal.amount}`, resolution: worldTextResolution, style: { fontFamily: "monospace", fontWeight: "700", fontSize, fill: 0x7dff9a, stroke: { color: 0x0d1520, width: Math.max(2, fontSize * 0.28) } } });
   label.anchor.set(0.5, 1);
   label.position.set(x + size * 0.35, top - t * tileHeight * 0.7);
   label.alpha = fade;
@@ -1239,6 +1336,10 @@ function drawPulse(root: Container, grid: ReturnType<typeof createIsometricGrid>
   const elapsed = now - pulse.started;
   if (kind === "shock") {
     drawShock(root, grid, art, pulse.event, Math.min(1, elapsed / SHOCK_DURATION), zoom);
+    return;
+  }
+  if (kind === "reboot") {
+    drawReboot(root, grid, pulse.event, Math.min(1, elapsed / PULSE_DURATION), zoom);
     return;
   }
   // A framework strike: first the shot flies to the chosen tile (as long as a combat's projectile), then the wave.
@@ -1296,6 +1397,40 @@ function drawPulse(root: Container, grid: ReturnType<typeof createIsometricGrid>
 }
 
 /** Short circuit on an infected cable: a bolt strikes the unit, sparks fly, the HP loss floats up. */
+/**
+ * Reboot: a green wave runs out from the rebooter along the cleared cable (its segments glow as the front passes,
+ * then settle into a fading green), so it is clear the cable works again. A rebooted company gets a green ring.
+ */
+function drawReboot(root: Container, grid: ReturnType<typeof createIsometricGrid>, event: PulseEvent, t: number, zoom: number): void {
+  const cells = event.cells ?? [];
+  if (!cells.length) return;
+  const origin = { x: event.x, y: event.y };
+  const reach = Math.max(1, ...cells.map((cell) => gridDistance(origin, cell)));
+  const front = t * (reach + 2);
+  const fade = t < 0.75 ? 1 : 1 - (t - 0.75) / 0.25;
+  const glow = new Graphics();
+  const strength = (cell: { x: number; y: number }) => {
+    const passed = front - gridDistance(origin, cell);
+    if (passed < 0) return 0;
+    return (passed < 1.2 ? 1 - passed / 1.2 * 0.6 : 0.4) * fade;
+  };
+  for (let i = 1; i < cells.length; i++) {
+    const a = cells[i - 1], b = cells[i];
+    if (gridDistance(a, b) !== 1) continue; // the next cable starts here
+    const power = Math.max(strength(a), strength(b));
+    if (power <= 0) continue;
+    const pa = tileCenter(grid, a.x, a.y), pb = tileCenter(grid, b.x, b.y);
+    glow.moveTo(pa.x, pa.y).lineTo(pb.x, pb.y).stroke({ color: 0x5dff8a, width: grid.tileHeight * 0.75, alpha: power * 0.35, cap: "round" });
+    glow.moveTo(pa.x, pa.y).lineTo(pb.x, pb.y).stroke({ color: 0xd8ffe2, width: grid.tileHeight * 0.22, alpha: power * 0.9, cap: "round" });
+  }
+  if (cells.length === 1) {
+    const { x, y } = tileCenter(grid, cells[0].x, cells[0].y);
+    const ring = 0.6 + t * 0.5;
+    glow.poly(diamond(x, y, grid.tileWidth * ring, grid.tileHeight * ring)).stroke({ color: 0x5dff8a, width: 4 / zoom, alpha: fade });
+  }
+  root.addChild(glow);
+}
+
 function drawShock(root: Container, grid: ReturnType<typeof createIsometricGrid>, art: GameArt, event: PulseEvent, t: number, zoom: number): void {
   const { x, y } = tileCenter(grid, event.x, event.y);
   const fade = t < 0.75 ? 1 : 1 - (t - 0.75) / 0.25;
@@ -1327,7 +1462,7 @@ function drawShock(root: Container, grid: ReturnType<typeof createIsometricGrid>
     root.addChild(spark);
   }
   if (event.amount) {
-    const label = new Text({ text: `−${event.amount}`, style: { fontFamily: "Arial", fontWeight: "900", fontSize: Math.max(14 / zoom, grid.tileWidth * 0.42), fill: 0xff5a4a, stroke: { color: 0x1a0d08, width: 4 / zoom } } });
+    const label = new Text({ text: `−${event.amount}`, resolution: worldTextResolution, style: { fontFamily: "Arial", fontWeight: "900", fontSize: Math.max(14 / zoom, grid.tileWidth * 0.42), fill: 0xff5a4a, stroke: { color: 0x1a0d08, width: 4 / zoom } } });
     label.anchor.set(0.5, 1);
     label.position.set(x + grid.tileWidth * 0.35, y - grid.tileHeight * (1.9 + t * 0.6));
     label.alpha = fade;
@@ -1354,7 +1489,7 @@ function drawTutorialPointer(root: Container, grid: ReturnType<typeof createIsom
   arrow.position.set(x, arrowY);
   if (below) arrow.rotation = Math.PI;
   root.addChild(arrow);
-  floatingIcons.push({ sprite: arrow, y: arrowY, phase: 0, amplitude: 6 / zoom });
+  floatingIcons.push({ sprite: arrow, y: arrowY, phase: 0, amplitude: 6 / zoom, rotation: arrow.rotation });
 }
 
 const ITEM_ICONS: Record<DeliveryItem, "icedLatte" | "itemUsb" | "itemCapacityCut" | "itemMedkit"> = {
@@ -1836,7 +1971,8 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
         resizeTo: host,
         backgroundAlpha: 0,
         // Phones draw at 1.5× at most: a 3× screen at full density is 4× the pixels for little visible gain.
-        resolution: Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2),
+        // Full screen density (up to 3× phones): at 2× units looked soft at the default zoom.
+        resolution: Math.min(window.devicePixelRatio || 1, 3),
         antialias: true,
         autoDensity: true,
       });
@@ -1867,7 +2003,7 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
           }
           const offset = Math.sin(time + icon.phase) * icon.amplitude;
           icon.sprite.y = icon.y + offset;
-          icon.sprite.rotation = Math.sin(time + icon.phase) * 0.025;
+          icon.sprite.rotation = (icon.rotation ?? 0) + Math.sin(time + icon.phase) * 0.025;
         }
       };
       app.ticker.add(animateFloatingIcons);

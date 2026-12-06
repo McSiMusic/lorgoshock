@@ -218,9 +218,15 @@ describe("infection and reboot", () => {
     cable.infected = { faction: "robots", turn: 1 };
     const cell = cable.cells.at(-1)!;
     Object.assign(mine, { x: cell.x, y: cell.y });
-    const rebooted = ok(game, { type: "REBOOT", unitId: mine.id });
+    const result = applyCommand(game, { type: "REBOOT", unitId: mine.id });
+    if (!result.ok) throw new Error(result.error.en);
+    const rebooted = result.state;
     expect(rebooted.cables.find((entry) => entry.id === cable.id)?.infected).toBeUndefined();
     expect(unit(rebooted, mine.id)).toMatchObject({ moved: true, attacked: true });
+    // The map lights the cleared cable: a green wave from the rebooter along its whole route, company to company.
+    const [a, b] = cable.baseIds.map((id) => game.bases.find((base) => base.id === id)!);
+    expect(result.events.pulseEvents).toEqual([expect.objectContaining({ kind: "reboot", x: cell.x, y: cell.y,
+      cells: [{ x: a.x, y: a.y }, ...cable.cells.map(({ x, y }) => ({ x, y })), { x: b.x, y: b.y }] })]);
 
     mine.attacked = true;
     expect(applyCommand(game, { type: "REBOOT", unitId: mine.id }).ok).toBe(false);

@@ -437,6 +437,14 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
     unit.moved = true;
     unit.attacked = true;
     if (unit.faction === game.playerFaction || game.tiles[unit.y * game.size + unit.x]?.visible) {
+      // A green wave runs from the rebooter along each cleared cable (or lights the rebooted company).
+      const cells = cleared.length
+        ? cleared.flatMap((cable) => {
+          const [a, b] = cable.baseIds.map((id) => game.bases.find((base) => base.id === id)!);
+          return [{ x: a.x, y: a.y }, ...cable.cells.map((cell) => ({ x: cell.x, y: cell.y })), { x: b.x, y: b.y }];
+        })
+        : city ? [{ x: city.x, y: city.y }] : [];
+      pulse({ x: unit.x, y: unit.y, radius: 0, kind: "reboot", found: [], cells });
       notify(`${unit.name.ru}: «А вы пробовали выключить и включить?» ${cleared.length ? "Кабель снова работает." : "Компания снова работает."}`,
         `${unit.name.en}: "Have you tried turning it off and on again?" ${cleared.length ? "The cable works again." : "The company works again."}`);
     }
