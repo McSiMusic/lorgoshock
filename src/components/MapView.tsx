@@ -7,7 +7,7 @@ import { createIsometricGrid, fleePosition, initialMapZoom, screenToTile, tileCe
 import { buildingKind, buildingLayout } from "../game/buildings";
 import { BOT_FOCUS_DURATION, COMBAT_DURATION, FOG_REVEAL_DURATION, INCOME_DURATION, RESOURCE_ARRIVAL, RESOURCE_DURATION, TRANSFORMATION_DURATION, advancePosition, fogRevealAlpha, incomeCoinAmount, incomeCoinCount, incomeCoinProgress, resourceStarProgress, transformationFrame } from "../game/animation";
 import { ROVER_RADIUS, UNIT_DEFINITIONS, type Base, type CombatEvent, type CourierEvent, type DeliveryItem, type GameState, type IncomeEvent, type MovementEvent, type ResourceEvent, type Terrain, type Unit, type UnitKind } from "../game/model";
-import { canAttack, canInfect, isStealthed, canMoveTo, canPromote, canReboot, cityCapacity, cityOccupancy, damage, gridDistance, hasCover, hasUnitAction, isExplored, isUnitVisibleTo, nearestVirusDistance, nextGrade, resourceCity, virusWarning } from "../game/rules";
+import { canAttack, canCounterattack, canInfect, isStealthed, canMoveTo, canPromote, canReboot, cityCapacity, cityOccupancy, damage, retaliation, gridDistance, hasCover, hasUnitAction, isExplored, isUnitVisibleTo, nearestVirusDistance, nextGrade, resourceCity, virusWarning } from "../game/rules";
 import { territoryEdges } from "../game/territory";
 import { UNIT_ART_FILES, unitArtKey } from "../game/unitArt";
 
@@ -894,7 +894,8 @@ function drawLatest(
       const { x, y, size, tileHeight } = unitPlacement(grid, game, unit);
       const hint = addWorldSprite(root, art.iconStunned, x + size * 0.38, y - tileHeight * 0.9, Math.max(10, size * 0.4), Math.max(10, size * 0.4));
       hint.alpha = 0.55 + Math.sin(performance.now() / 300) * 0.2;
-    } else if (attackable && playerUnit && damage(playerUnit, unit, game) >= unit.hp) {
+    }
+    if (attackable && playerUnit && playerUnit.kind !== "chatbot" && damage(playerUnit, unit, game) >= unit.hp) {
       const { x, y, size, tileHeight } = unitPlacement(grid, game, unit);
       for (let i = 0; i < 4; i++) {
         const cycle = (performance.now() / 750 + i * 0.27) % 1;
@@ -906,6 +907,8 @@ function drawLatest(
         root.addChild(drop);
       }
     }
+    // Drawn after the sweat drops so the numbers stay on top.
+    if (attackable && playerUnit && playerUnit.kind !== "chatbot") drawAttackPreview(root, grid, game, playerUnit, unit, zoom);
   }
   for (const coffee of game.coffeeBreaks) {
     const unit = game.units.find((candidate) => candidate.id === coffee.unitId
@@ -1042,6 +1045,38 @@ function drawLatest(
   for (const income of activeIncome) drawIncomeEffect(root, grid, income, wallet, performance.now(), zoom);
   for (const courier of couriers) drawCourier(root, grid, game, art, courier, performance.now());
   if (overlay.tutorialTile) drawTutorialPointer(root, grid, overlay.tutorialTile, floatingIcons, zoom);
+}
+
+/**
+ * Attack preview over a target in range: "−damage" and, if it survives and can answer, "↩counterattack"
+ * (red with a skull when the answer would kill the attacker). Polytopia-style combat makes the answer matter.
+ */
+function drawAttackPreview(root: Container, grid: ReturnType<typeof createIsometricGrid>, game: GameState, attacker: Unit, target: Unit, zoom: number): void {
+  const dealt = damage(attacker, target, game);
+  const survives = dealt < target.hp;
+  const back = survives && canCounterattack(game, target, gridDistance(attacker, target))
+    ? retaliation(attacker, { ...target, hp: target.hp - dealt }, game) : 0;
+  const deadly = back >= attacker.hp;
+  const { x, y, size, tileHeight } = unitPlacement(grid, game, target);
+  const fontSize = Math.max(13 / zoom, Math.min(size * 0.42, 20 / zoom));
+  const style = (fill: number) => ({ fontFamily: "monospace", fontWeight: "700" as const, fontSize, fill, stroke: { color: 0x111820, width: Math.max(2, fontSize * 0.28) } });
+  const hit = new Text({ text: `−${dealt}`, style: style(0xffe26e) });
+  const parts: Text[] = [hit];
+  if (back > 0) parts.push(new Text({ text: ` ↩${back}${deadly ? " ☠" : ""}`, style: style(deadly ? 0xff4d4d : 0xffb0a0) }));
+  const width = parts.reduce((sum, part) => sum + part.width, 0);
+  let left = x - width / 2;
+  const top = y - tileHeight * (UNIT_HEIGHT + 0.55);
+  const pad = fontSize * 0.25;
+  const plate = new Graphics();
+  plate.roundRect(left - pad, top - fontSize * 1.2 - pad * 0.5, width + pad * 2, fontSize * 1.2 + pad, pad * 1.5)
+    .fill({ color: 0x111820, alpha: 0.72 });
+  root.addChild(plate);
+  for (const part of parts) {
+    part.anchor.set(0, 1);
+    part.position.set(left, top);
+    left += part.width;
+    root.addChild(part);
+  }
 }
 
 /** Tutorial pointer: a bright outline on the tile and an arrow above it, drawn over buildings and units. */

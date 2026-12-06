@@ -33,6 +33,7 @@ import {
   cityCapacity,
   cityOccupancy,
   damage,
+  retaliation as retaliationDamage,
   expandResourceArea,
   gridDistance,
   healingAmount,
@@ -239,8 +240,8 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
       return true;
     }
 
-    if (canCounterattack(game, defender, distance)) {
-      const retaliation = damage(defender, attacker, game);
+    const retaliation = canCounterattack(game, defender, distance) ? retaliationDamage(attacker, defender, game) : 0;
+    if (retaliation > 0) {
       options.observer?.combat?.(defender, attacker, retaliation, true, retaliation >= attacker.hp);
       recordAttack(defender, attacker, true, retaliation >= attacker.hp);
       attacker.hp -= retaliation;

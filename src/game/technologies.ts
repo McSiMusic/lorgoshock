@@ -46,7 +46,7 @@ export const TECHNOLOGIES: Record<Language, Record<Faction, [TechnologyBranch, T
     ],
     robots: [
       { name: "Конструкция", levels: [
-        { name: "Влагозащита IP68", detail: "Теперь латте можно проливать с уверенностью. +1 к защите роботов." },
+        { name: "Влагозащита IP68", detail: "Теперь латте можно проливать с уверенностью. +0,5 к защите роботов." },
         { name: "Жидкостное охлаждение", detail: "Можно работать сверхурочно и не перегреваться. Открывает найм рабочего робота v2." },
         { name: "Титановый экзоскелет", detail: "Корпус, который переживёт три реорганизации. Открывает найм рабочего робота v3." },
       ] },
@@ -82,7 +82,7 @@ export const TECHNOLOGIES: Record<Language, Record<Faction, [TechnologyBranch, T
     ],
     robots: [
       { name: "Construction", levels: [
-        { name: "IP68 waterproofing", detail: "Spill your latte with confidence. +1 defense for robots." },
+        { name: "IP68 waterproofing", detail: "Spill your latte with confidence. +0.5 defense for robots." },
         { name: "Liquid cooling", detail: "Overtime without overheating. Unlocks hiring Worker bot v2." },
         { name: "Titanium exoskeleton", detail: "A shell that survives three reorgs. Unlocks hiring Worker bot v3." },
       ] },

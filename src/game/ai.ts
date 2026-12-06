@@ -2,7 +2,7 @@ import { createSession, emptyEvents, type EngineEvents, type EngineOptions, type
 import { DELIVERY_ITEMS, UNIT_BY_TIER, UNIT_DEFINITIONS, type Base, type Cable, type DeliveryItem, type Faction, type GameState, type Tile, type Unit, type UnitKind } from "./model";
 import {
   availableTechnologyLevels, bridgeAxis, canAttack, canCounterattack, canEnter, canHarvest, canInfect, canMoveTo, canPromote, canReboot,
-  canSecurityCheck, cityCapacity, cityOccupancy, damage, gridDistance, hireCost, incomeForRank, isExplored, isUnitUnlocked, isUnitVisibleTo,
+  canSecurityCheck, cityCapacity, cityOccupancy, damage, retaliation as counterDamage, gridDistance, hireCost, incomeForRank, isExplored, isUnitUnlocked, isUnitVisibleTo,
   canOrder, movementRange, resourceCost, resourceProgress, roversNear, shortestPath, strikePreview, strikeTargets, throwTargets, virusWarning,
   xpToPromote,
 } from "./rules";
@@ -280,7 +280,7 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
   function retaliation(attacker: Unit, enemy: Unit, at: Point = attacker): number {
     const dealt = damage({ ...attacker, ...at }, enemy, game);
     if (dealt >= enemy.hp || !canCounterattack(game, enemy, gridDistance(at, enemy))) return 0;
-    return damage({ ...enemy, hp: enemy.hp - dealt }, { ...attacker, ...at }, game);
+    return counterDamage({ ...attacker, ...at }, { ...enemy, hp: enemy.hp - dealt }, game);
   }
 
   /** How good an attack is: damage, kills, fragile targets, the capturer of our company; minus what comes back. */

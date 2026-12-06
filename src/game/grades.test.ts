@@ -164,8 +164,10 @@ describe("AI and grades", () => {
   });
 
   it("attacks first with a wounded unit, then promotes (the promotion heals)", () => {
-    const { game, bot } = botDuel();
+    const { game, bot, player } = botDuel();
     Object.assign(bot, { xp: 2, hp: 5 });
+    // A wounded target: attacking a healthy junior at 5 HP would be suicide (its counterattack is 5), and the AI knows it.
+    player.hp = 4;
     const { commands, rejected, state } = runAiTurn(game, "robots");
     expect(rejected).toEqual([]);
     const promote = commands.findIndex((command) => command.type === "PROMOTE");

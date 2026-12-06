@@ -42,9 +42,12 @@ export function effectiveAttack(_state: GameState, attacker: Unit): number {
   return UNIT_DEFINITIONS[attacker.kind].attack * attacker.hp / UNIT_DEFINITIONS[attacker.kind].maxHp;
 }
 
-/** Base defense plus technology bonuses (Construction 1 — IP68 — gives robots +1). */
+/** Construction 1 (IP68) adds this much defense to robots. */
+export const IP68_DEFENSE = 0.5;
+
+/** Base defense plus technology bonuses (Construction 1 — IP68). */
 export function effectiveDefense(state: GameState, unit: Unit): number {
-  return UNIT_DEFINITIONS[unit.kind].defense + (unit.faction === "robots" && state.tech.robots[0] >= 1 ? 1 : 0);
+  return UNIT_DEFINITIONS[unit.kind].defense + (unit.faction === "robots" && state.tech.robots[0] >= 1 ? IP68_DEFENSE : 0);
 }
 
 export function attackRange(_state: GameState, unit: Unit): number {
@@ -65,18 +68,40 @@ export function availableTechnologyLevels(faction: Faction, branch: number): num
   return IMPLEMENTED_TECHNOLOGY_LEVELS[faction][branch] ?? 0;
 }
 
-/** Cover (forest, mountain, own company) adds this much defense. */
-export const COVER_DEFENSE = 1;
+/** Cover (forest, mountain, own company) multiplies the defense force. */
+export const COVER_BONUS = 1.5;
+/** Scale of the combat formula: a blow is a share of `stat × DAMAGE_SCALE`. */
+export const DAMAGE_SCALE = 4.5;
+
+/** Defense force: defense × hp/maxHp, ×1.5 in cover. Wounded units defend weaker. */
+export function defenseForce(state: GameState, unit: Unit): number {
+  return effectiveDefense(state, unit) * unit.hp / UNIT_DEFINITIONS[unit.kind].maxHp * (hasCover(state, unit) ? COVER_BONUS : 1);
+}
 
 /**
- * damage = round(attack × hpA/maxHpA − (defense × hpD/maxHpD + cover)), clamped to [1, defender hp].
- * Healthy units deal exactly "attack − defense"; wounded units hit and defend weaker.
+ * Combat in the style of The Battle of Polytopia. The attacker's attack force and the defender's defense force
+ * split the blow: damage = round(attackForce / (attackForce + defenseForce) × attack × 4.5), clamped to [1, defender hp].
+ * The defender's own attack does not matter here; it hits back with its defense (see `retaliation`).
  */
 export function damage(attacker: Unit, defender: Unit, state: GameState): number {
-  const defenseForce = effectiveDefense(state, defender) * defender.hp / UNIT_DEFINITIONS[defender.kind].maxHp
-    + (hasCover(state, defender) ? COVER_DEFENSE : 0);
-  const raw = effectiveAttack(state, attacker) - defenseForce;
+  const attack = effectiveAttack(state, attacker);
+  const defense = defenseForce(state, defender);
+  if (attack <= 0) return 0;
+  const raw = attack / (attack + defense) * UNIT_DEFINITIONS[attacker.kind].attack * DAMAGE_SCALE;
   return Math.max(1, Math.min(defender.hp, Math.round(raw)));
+}
+
+/**
+ * The counterattack of `defender` (already wounded by the blow) on `attacker`:
+ * round(defenseForce / (attackForce + defenseForce) × defense × 4.5), clamped to [0, attacker hp].
+ * A sturdy unit (high defense, like the rover) answers hard even with a weak attack; 0 means no counterattack.
+ */
+export function retaliation(attacker: Unit, defender: Unit, state: GameState): number {
+  const attack = effectiveAttack(state, attacker);
+  const defense = defenseForce(state, defender);
+  if (defense <= 0) return 0;
+  const raw = defense / (attack + defense) * effectiveDefense(state, defender) * DAMAGE_SCALE;
+  return Math.max(0, Math.min(attacker.hp, Math.round(raw)));
 }
 
 /** Grade index of a unit in its faction's grade line, or -1 if the unit has no grades. */
