@@ -467,6 +467,13 @@ kbd { padding: 3px 6px; border: 1px solid #464a3d; color: #c9b57a; font: inherit
 .language-switch { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid #ffffff22; background: #10131d; }
 .language-switch button { min-width: 30px; min-height: 23px; border: 0; background: transparent; color: #a7aec2; font: 8px var(--mono); cursor: pointer; }
 .language-switch button.active { background: #3a3b54; color: #ffda7c; }
+/* Sound on/off, next to the language switch. Off by default. */
+.sound-toggle { display: inline-flex; align-items: center; gap: 4px; min-width: 44px; min-height: 27px; padding: 0 7px; border: 1px solid #ffffff22; background: #10131d; color: #a7aec2; font: 8px var(--mono); cursor: pointer; white-space: nowrap; }
+.sound-toggle b { font-weight: inherit; }
+.sound-toggle span { font-size: 12px; line-height: 1; opacity: .55; }
+.sound-toggle.active { color: #ffda7c; border-color: #ffda7c55; }
+.sound-toggle.active span { opacity: 1; }
+.game-header .sound-toggle { height: 36px; }
 .panel-backdrop { position: fixed; z-index: 7; inset: 0; padding: 18px; display: grid; place-items: center; background: #080b09b8; backdrop-filter: blur(5px); }
 .game-popup { width: min(500px, 100%); max-height: min(82vh, 700px); overflow: auto; padding: 22px; border: 1px solid #7770a3; background: linear-gradient(145deg, #242644, #17192e); box-shadow: 0 25px 90px #000b; }
 .tech-popup { width: min(620px, 100%); }
@@ -930,6 +937,9 @@ html:has(.rules-page), body:has(.rules-page) {
   .wallet small { display: none; }
   .game-header .language-switch { height: 34px; min-height: 34px; max-height: 34px; padding: 2px; }
   .game-header .language-switch button { min-width: 22px; height: 26px; min-height: 26px; }
+  /* Narrow header: the note alone; its colour says on/off. */
+  .game-header .sound-toggle { height: 34px; min-width: 34px; padding: 0 6px; justify-content: center; }
+  .game-header .sound-toggle b { display: none; }
   .leave-button { height: 34px; min-height: 34px; padding: 0 5px; font-size: 8px; }
 
   .action-bar {

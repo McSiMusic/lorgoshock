@@ -16,6 +16,8 @@ import LandingDiorama from "./LandingDiorama";
 import CaptureMinigame, { type CaptureAttempt } from "./CaptureMinigame";
 import TutorialCoach from "./TutorialCoach";
 import { currentTutorialStep } from "../game/tutorial";
+import { soundCues, type SoundCue } from "../audio/cues";
+import { playCues, setSoundEnabled, SOUND_STORAGE_KEY } from "../audio/sfx";
 
 /** Courier item texts (nested maps do not fit TEXT's flat string record). */
 const COURIER_TEXT = {
@@ -247,6 +249,9 @@ function GameApp() {
   const error = useSelector((state: RootState) => state.game.error);
   const workerRef = useRef<Worker | null>(null);
   const [language, setLanguage] = useState<Language>("en");
+  const [soundOn, setSoundOn] = useState(false);
+  /** The last state the player saw: sound cues come from the difference to the next one. */
+  const shownStateRef = useRef<GameState | null>(null);
   const [faction, setFaction] = useState<Faction>("lorgoshki");
   const [mapSize, setMapSize] = useState(DEFAULT_MAP_SIZE);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -379,6 +384,26 @@ function GameApp() {
     }
   }, []);
 
+  // Sound is off until the player turns it on. A saved "on" starts audio at the first tap (browsers need a gesture).
+  useEffect(() => {
+    let saved: string | null = null;
+    try { saved = window.localStorage.getItem(SOUND_STORAGE_KEY); } catch { /* storage unavailable: stay off */ }
+    if (saved !== "on") return;
+    setSoundOn(true);
+    const unlock = () => setSoundEnabled(true);
+    window.addEventListener("pointerdown", unlock, { once: true });
+    return () => window.removeEventListener("pointerdown", unlock);
+  }, []);
+
+  const toggleSound = useCallback(() => {
+    setSoundOn((on) => {
+      const next = !on;
+      setSoundEnabled(next);
+      try { window.localStorage.setItem(SOUND_STORAGE_KEY, next ? "on" : "off"); } catch { /* not saved, still works */ }
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
     try {
       window.localStorage.setItem("lorgoshock-language", language);
@@ -440,6 +465,19 @@ function GameApp() {
           if (movements.length) setMovementEvents((previous) => [...previous, ...movements].slice(-100));
           if (notices.length) setNotices((previous) => [...previous, ...notices]);
         };
+        const ownCombat = (event.data.combatEvents ?? []).filter((item) => !stepCombatIds.has(item.id));
+        const ownMovements = (event.data.movementEvents ?? []).filter((item) => !stepMovementIds.has(item.id));
+        const ownResources = (event.data.resourceEvents ?? []).filter((item) => !stepResourceIds.has(item.id));
+        const previousShown = shownStateRef.current;
+        shownStateRef.current = state;
+        // The player's own action (or the end of their turn before the opponent moves).
+        if (previousShown && previousShown.seed === state.seed && previousShown.size === state.size
+          && previousShown.turn <= state.turn && Boolean(previousShown.tutorial) === Boolean(state.tutorial)) {
+          playCues(soundCues(previousShown, steps[0]?.before ?? state, {
+            combat: ownCombat, movements: ownMovements, resources: ownResources,
+            ...(steps.length ? {} : { income: event.data.incomeEvents, couriers: event.data.courierEvents }),
+          }));
+        }
         appendEvents(
           (event.data.combatEvents ?? []).filter((item) => !stepCombatIds.has(item.id)),
           (event.data.resourceEvents ?? []).filter((item) => !stepResourceIds.has(item.id)),
@@ -470,6 +508,11 @@ function GameApp() {
           const next = () => {
             const step = steps[index++];
             if (!step) {
+              // Back to the player: start-of-turn income and couriers, then a knock on the door.
+              const last = steps[steps.length - 1];
+              const turnCues: SoundCue[] = [...soundCues(last.after, state, { income: event.data.incomeEvents, couriers: event.data.courierEvents })];
+              if (state.status === "running") turnCues.push({ id: "yourTurn", faction: state.playerFaction });
+              playCues(turnCues);
               replayingRef.current = false;
               setReplaying(false);
               setFocusTarget(null);
@@ -487,6 +530,7 @@ function GameApp() {
             focusArrivalRef.current = { id: focusId, run: () => {
               dispatch(syncState(step.after));
               appendEvents(step.combatEvents, step.resourceEvents, step.movementEvents, step.events);
+              playCues(soundCues(step.before, step.after, { combat: step.combatEvents, movements: step.movementEvents, resources: step.resourceEvents }), { quiet: true });
               const transformed = step.before.bases.some((base) => {
                 const after = step.after.bases.find((entry) => entry.id === base.id);
                 return after && (after.rank !== base.rank || after.owner !== base.owner);
@@ -829,6 +873,7 @@ function GameApp() {
   };
 
   const clearGame = () => {
+    shownStateRef.current = null;
     if (replayTimerRef.current !== null) window.clearTimeout(replayTimerRef.current);
     replayTimerRef.current = null;
     focusArrivalRef.current = null;
@@ -862,7 +907,7 @@ function GameApp() {
             <img className="brand-mark" src="./icon-512.png" alt="" />
             <a className="rules-link" href="./rules/"><span aria-hidden="true">?</span>{text.rules}</a>
           </div>
-          <div className="landing-controls"><LanguageSwitch language={language} setLanguage={setLanguage} /></div>
+          <div className="landing-controls"><SoundToggle on={soundOn} toggle={toggleSound} language={language} /><LanguageSwitch language={language} setLanguage={setLanguage} /></div>
         </header>
         <section className="hero">
           <div className="hero-copy">
@@ -932,6 +977,7 @@ function GameApp() {
         <div className="turn-indicator"><i /> {text.turn} {game.turn} <span>·</span> {replaying ? text.opponentTurn : text.yourTurn}</div>
         <div className="header-right">
           <div className="wallet"><span>◈</span> {displayedTokens}T <small>(+{income} {text.tokens})</small></div>
+          <SoundToggle on={soundOn} toggle={toggleSound} language={language} />
           <LanguageSwitch language={language} setLanguage={setLanguage} />
           <button type="button" className="leave-button" onClick={clearGame}>{text.leave} ↗</button>
         </div>
@@ -1168,6 +1214,14 @@ function EventToast({ notice, language, dismiss }: { notice: GameEvent; language
     return () => window.clearTimeout(timer);
   }, [dismiss, notice.id]);
   return <div className="event-toast">{notice[language]}</div>;
+}
+
+function SoundToggle({ on, toggle, language }: { on: boolean; toggle: () => void; language: Language }) {
+  const ru = language === "ru";
+  return <button type="button" className={`sound-toggle${on ? " active" : ""}`} aria-pressed={on} onClick={toggle}
+    aria-label={ru ? (on ? "Звук включён" : "Звук выключен") : (on ? "Sound on" : "Sound off")}>
+    <span aria-hidden="true">♪</span><b aria-hidden="true">{on ? (ru ? "ВКЛ" : "ON") : (ru ? "ВЫКЛ" : "OFF")}</b>
+  </button>;
 }
 
 function LanguageSwitch({ language, setLanguage }: { language: Language; setLanguage: (language: Language) => void }) {
