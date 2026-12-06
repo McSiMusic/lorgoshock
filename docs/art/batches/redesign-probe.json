@@ -1,0 +1,53 @@
+{
+  "name": "redesign-probe",
+  "description": "Style probe after the first Lorgoshki batch read as uncanny: a board-game illustration look (direction 1) vs a cel-shaded animated-series look (direction 2), on the junior developer.",
+  "style": "Stylized isometric strategy-game character art, like a modern board game illustration: clean simplified shapes, soft painterly shading with a little brush texture, bright clean colors with one strong accent color, light from top-left, 3/4 view from slightly above. Cartoon-stylized but not cute: no big eyes, no glossy plastic, no exaggerated smile. Simplified graphic face: small eyes with a highlight, expressive eyebrows, smooth skin without pores or wrinkles, age shown by accessories not wrinkles. Proportions: head about one quarter of body height, slightly oversized hands and shoes, simple chunky silhouette like a board game figure. Clean neat clothes, no dirt. No text, no letters, no logos, no frame, no watermark.",
+  "kindStyle": {
+    "unit": "Single character, full body standing, centered, nothing cropped. Solid flat pure magenta background (#FF00FF) filling the whole image, no floor, no scenery. Do not use magenta or pink-purple tones on the subject except the salmon-pink skin."
+  },
+  "lorgo": "The character is a Lorgoshka: a humanoid alien with saturated warm salmon-pink skin, clearly non-human, and soft rounded head crests / tendrils instead of hair. Tired-optimist expression.",
+  "items": [
+    {
+      "id": "lorgo-junior-man",
+      "file": "units/mobile-lorgo-junior-man.png",
+      "kind": "unit",
+      "prompt": "{lorgo} Male junior developer, early twenties, slightly nervous posture, warm orange-yellow hoodie, navy backpack with a few stickers, blue jeans, white sneakers, cheap laptop under the arm, lanyard with a visitor badge."
+    },
+    {
+      "id": "lorgo-junior-woman",
+      "file": "units/mobile-lorgo-junior-woman.png",
+      "kind": "unit",
+      "prompt": "{lorgo} Female junior developer, clearly a woman (softer face, crests falling to the jawline like a bob haircut, small earrings), early twenties, slightly nervous posture, warm orange-yellow hoodie, canvas tote bag, dark jeans, white sneakers, paper cup of coffee and a phone, lanyard with a visitor badge."
+    },
+    {
+      "id": "lorgo-junior-man-cel",
+      "file": "units/mobile-lorgo-junior-man.png",
+      "kind": "unit",
+      "prompt": "Direction 2, animated series look: flat cel-shaded colors with one shadow tone, thin dark contour line, very clean. {lorgo} Male junior developer, early twenties, slightly nervous posture, warm orange-yellow hoodie, navy backpack with a few stickers, blue jeans, white sneakers, cheap laptop under the arm, lanyard with a visitor badge."
+    },
+    {
+      "id": "lorgo-junior-man-big",
+      "file": "units/mobile-lorgo-junior-man.png",
+      "kind": "unit",
+      "prompt": "two heads tall probe"
+    },
+    {
+      "id": "lorgo-junior-woman-big",
+      "file": "units/mobile-lorgo-junior-woman.png",
+      "kind": "unit",
+      "prompt": "two heads tall probe"
+    },
+    {
+      "id": "lorgo-junior-man-mid",
+      "file": "units/mobile-lorgo-junior-man.png",
+      "kind": "unit",
+      "prompt": "compromise probe: head one third"
+    },
+    {
+      "id": "lorgo-junior-woman-mid",
+      "file": "units/mobile-lorgo-junior-woman.png",
+      "kind": "unit",
+      "prompt": "compromise probe: head one third"
+    }
+  ]
+}

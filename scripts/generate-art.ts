@@ -1,20 +1,74 @@
 // Art candidates: npm run art -- --batch stage-2 [--only id,id] [--variants 2] [--process-only] [--prompts]
+// Install approved ones: npm run art -- --batch stage-2 --install id=2,id=1 (copies art-candidates/<batch>/<id>-<n>.png
+// into public/game-art/<item.file>; run it only after the author has picked).
 // The generator draws on a flat magenta background; this script keys it out, trims, fits the subject into the
 // canvas from the lorgoshock-art skill, compresses, and writes candidates plus a preview sheet to art-candidates/
 // (git-ignored). Nothing is copied into public/game-art: that happens only after the author approves.
 // The API key comes from GEMINI_API_KEY (environment or .env.local) and is never printed.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import sharp, { type OverlayOptions } from "sharp";
 import { readGeminiKey } from "./gemini-key";
 
-/** unit: full-body sprite, feet at the bottom; icon: centred badge; strip: a straight horizontal segment (cables), edge to edge. */
-type Item = { id: string; file: string; kind: "unit" | "icon" | "strip"; prompt: string };
-type Batch = { name: string; style: string; lorgo: string; items: Item[] };
+/**
+ * unit: full-body sprite, feet at the bottom; icon: centred badge; strip: a straight horizontal segment (cables), edge to edge;
+ * sprite: an object standing on the tile (building, forest, bridge, effect), base at the bottom;
+ * tile: a seamless top-down texture turned into an exact 2:1 isometric diamond (no keying).
+ * The canvas is the size of the file being replaced (the map fits sprites by proportion), unless `canvas` says otherwise.
+ */
+type Kind = "unit" | "icon" | "strip" | "sprite" | "tile";
+type Item = { id: string; file: string; kind: Kind; prompt: string; canvas?: { width: number; height: number } };
+/** `kindStyle`: extra prompt lines per kind (tiles have no background to key out, sprites stand on a tile...). */
+/** `lorgo`, `robot`: shared descriptions, substituted for `{lorgo}` / `{robot}` in item prompts. */
+type Batch = { name: string; style: string; lorgo?: string; robot?: string; kindStyle?: Partial<Record<Kind, string>>; items: Item[] };
 
-const CANVAS = { unit: { width: 220, height: 340 }, icon: { width: 256, height: 256 }, strip: { width: 512, height: 64 } } as const;
-const ASPECT = { unit: "2:3", icon: "1:1", strip: "16:9" } as const;
-const MAX_BYTES = { unit: 150 * 1024, icon: 80 * 1024, strip: 60 * 1024 } as const;
+const CANVAS: Record<Kind, { width: number; height: number }> = {
+  unit: { width: 220, height: 340 }, icon: { width: 256, height: 256 }, strip: { width: 512, height: 64 },
+  sprite: { width: 512, height: 512 }, tile: { width: 256, height: 128 },
+};
+const MAX_BYTES: Record<Kind, number> = { unit: 150 * 1024, icon: 80 * 1024, strip: 60 * 1024, sprite: 300 * 1024, tile: 60 * 1024 };
+/** Aspect ratios the image model accepts. */
+const ASPECTS = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"] as const;
+
+/** The canvas of an item: an explicit one, else the size of the file it replaces, else the kind's default. */
+async function canvasOf(item: Item): Promise<{ width: number; height: number }> {
+  if (item.canvas) return item.canvas;
+  if (item.kind === "unit" || item.kind === "tile") return CANVAS[item.kind];
+  const current = resolve("public/game-art", item.file);
+  if (item.kind !== "strip" && existsSync(current)) {
+    const meta = await sharp(current).metadata();
+    if (meta.width && meta.height) return { width: meta.width, height: meta.height };
+  }
+  return CANVAS[item.kind];
+}
+
+/** The model's aspect ratio closest to the canvas (tiles are generated square, then turned into a diamond). */
+function aspectOf(kind: Kind, canvas: { width: number; height: number }): string {
+  if (kind === "tile") return "1:1";
+  if (kind === "strip") return "16:9";
+  const target = canvas.width / canvas.height;
+  return ASPECTS.reduce((best, entry) => {
+    const ratio = (value: string) => { const [w, h] = value.split(":").map(Number); return Math.abs(Math.log(w / h / target)); };
+    return ratio(entry) < ratio(best) ? entry : best;
+  }, ASPECTS[0] as string);
+}
+
+/**
+ * Tile: the square texture is rotated 45° and squashed to 2:1, then masked to the diamond. The diamond's edges are the
+ * square's edges, so a texture that tiles seamlessly as a square also meets its neighbours on the map without seams.
+ */
+async function finishTile(raw: Buffer): Promise<Buffer> {
+  const square = await sharp(raw).resize(256, 256, { fit: "cover" }).png().toBuffer();
+  const rotated = await sharp(square).rotate(45, { background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer({ resolveWithObject: true });
+  const size = Math.round(256 * Math.SQRT2);
+  const crop = { left: Math.floor((rotated.info.width - size) / 2), top: Math.floor((rotated.info.height - size) / 2), width: size, height: size };
+  // The mask bleeds 1.5 px past the diamond: neighbouring tiles overlap a hair, so no see-through seam shows between them.
+  const diamond = Buffer.from('<svg width="256" height="128"><polygon points="128,-1.5 259,64 128,129.5 -3,64" fill="#fff"/></svg>');
+  return sharp(await sharp(rotated.data).extract(crop).resize(256, 128, { fit: "fill", kernel: "lanczos3" }).png().toBuffer())
+    .composite([{ input: diamond, blend: "dest-in" }])
+    .png({ compressionLevel: 9, palette: true, quality: 92, effort: 10 })
+    .toBuffer();
+}
 const PADDING = 4;
 const DEFAULT_MODEL = "gemini-nano-banana-2.1";
 
@@ -173,11 +227,11 @@ function bounds(pixels: { data: Buffer; width: number; height: number }): { left
   return { left, top, width: right - left + 1, height: bottom - top + 1 };
 }
 
-/** Trim, fit into the skill's canvas (units: feet at bottom centre; icons: centred), compress. */
-async function finish(raw: Buffer, kind: Item["kind"]): Promise<Buffer> {
+/** Trim, fit into the canvas (units and sprites: base at bottom centre; icons: centred), compress. */
+async function finish(raw: Buffer, kind: Kind, canvas: { width: number; height: number }): Promise<Buffer> {
+  if (kind === "tile") return finishTile(raw);
   const pixels = await keyOut(raw);
   const box = bounds(pixels);
-  const canvas = CANVAS[kind];
   // A strip runs edge to edge (segments are stretched between tile centres in the game); the rest keeps a padding.
   const padX = kind === "strip" ? 0 : PADDING;
   const subject = await sharp(pixels.data, { raw: { width: pixels.width, height: pixels.height, channels: 4 } })
@@ -188,37 +242,38 @@ async function finish(raw: Buffer, kind: Item["kind"]): Promise<Buffer> {
   // A strip is cropped to the cable's own thickness: the game sets the thickness, transparent margins would only thin it.
   const size = kind === "strip" ? { width: canvas.width, height: subject.info.height + PADDING * 2 } : canvas;
   const left = Math.round((size.width - subject.info.width) / 2);
-  const top = kind === "unit" ? size.height - PADDING - subject.info.height : Math.round((size.height - subject.info.height) / 2);
+  const top = kind === "unit" || kind === "sprite" ? size.height - PADDING - subject.info.height : Math.round((size.height - subject.info.height) / 2);
   return sharp({ create: { ...size, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
     .composite([{ input: subject.data, left, top }])
     .png({ compressionLevel: 9, palette: true, quality: 92, effort: 10 })
     .toBuffer();
 }
 
-/** A preview sheet: every candidate standing on a meadow tile, so the author can compare at a glance. */
-async function sheet(entries: Array<{ label: string; png: Buffer; kind: Item["kind"] }>, out: string): Promise<void> {
+/**
+ * A preview sheet: units and sprites stand on a meadow tile, tiles are shown as a 2×2 patch (to check the seams),
+ * icons and strips as they are. Every candidate is scaled into its cell.
+ */
+async function sheet(entries: Array<{ label: string; png: Buffer; kind: Kind }>, out: string): Promise<void> {
   const cell = { width: 280, height: 420 };
   const columns = 6;
   const rows = Math.ceil(entries.length / columns);
-  const tile = await sharp(resolve("public/game-art/world/meadow-a.png")).resize({ width: 256 }).png().toBuffer();
+  const meadow = await sharp(resolve("public/game-art/world/meadow-a.png")).resize({ width: 256 }).png().toBuffer();
   const layers: OverlayOptions[] = [];
-  const half = new Map<(typeof entries)[number], Buffer>();
-  for (const entry of entries) if (entry.kind === "strip") half.set(entry, await sharp(entry.png).resize({ width: 256 }).png().toBuffer());
-  entries.forEach((entry, index) => {
+  for (const [index, entry] of entries.entries()) {
     const x = (index % columns) * cell.width;
     const y = Math.floor(index / columns) * cell.height;
-    const canvas = CANVAS[entry.kind];
-    if (entry.kind === "unit") layers.push({ input: tile, left: x + 12, top: y + 280 });
-    if (entry.kind === "strip") {
-      // Wider than a cell: preview at half size, over a meadow tile.
-      layers.push({ input: tile, left: x + 12, top: y + 120 });
-      layers.push({ input: half.get(entry)!, left: x + 12, top: y + 170 });
+    if (entry.kind === "tile") {
+      const small = await sharp(entry.png).resize(128, 64).png().toBuffer();
+      for (const [dx, dy] of [[64, 120], [0, 152], [128, 152], [64, 184]]) layers.push({ input: small, left: x + 12 + dx, top: y + dy });
     } else {
-      layers.push({ input: entry.png, left: x + Math.round((cell.width - canvas.width) / 2), top: y + (entry.kind === "unit" ? 344 - canvas.height : 60) });
+      const standing = entry.kind === "unit" || entry.kind === "sprite";
+      if (standing) layers.push({ input: meadow, left: x + 12, top: y + 262 });
+      const fitted = await sharp(entry.png).resize({ width: 256, height: standing ? 320 : 360, fit: "inside", withoutEnlargement: entry.kind !== "strip" }).png().toBuffer({ resolveWithObject: true });
+      layers.push({ input: fitted.data, left: x + Math.round((cell.width - fitted.info.width) / 2), top: standing ? y + 326 - fitted.info.height : y + 30 });
     }
     const label = Buffer.from(`<svg width="${cell.width}" height="24"><text x="8" y="17" font-family="monospace" font-size="14" fill="#fff">${entry.label}</text></svg>`);
     layers.push({ input: label, left: x, top: y + cell.height - 28 });
-  });
+  }
   await sharp({ create: { width: columns * cell.width, height: rows * cell.height, channels: 4, background: { r: 38, g: 44, b: 60, alpha: 1 } } })
     .composite(layers).png().toFile(out);
 }
@@ -233,11 +288,27 @@ async function main(): Promise<void> {
   const outDir = resolve(`art-candidates/${batch.name}`);
   const rawDir = join(outDir, "raw");
   mkdirSync(rawDir, { recursive: true });
-  const promptOf = (item: Item) => `${batch.style}\nSubject: ${item.prompt.replace("{lorgo}", batch.lorgo)}`;
+  const promptOf = (item: Item) => `${batch.style}\n${(batch.kindStyle?.[item.kind] ?? "")}\nSubject: ${item.prompt.replace("{lorgo}", batch.lorgo ?? "").replace("{robot}", batch.robot ?? "")}`;
+
+  // --install id=n,...: copy the picked candidates over the game's files. No API calls.
+  const install = arg("install");
+  if (install) {
+    for (const pick of install.split(",")) {
+      const [id, variant] = pick.split("=");
+      const item = batch.items.find((entry) => entry.id === id);
+      const source = join(outDir, `${id}-${variant}.png`);
+      if (!item || !existsSync(source)) throw new Error(`no candidate ${id}-${variant} in ${outDir}`);
+      const target = resolve("public/game-art", item.file);
+      mkdirSync(dirname(target), { recursive: true });
+      copyFileSync(source, target);
+      console.log(`  ${id}-${variant} → public/game-art/${item.file}`);
+    }
+    return;
+  }
 
   // --prompts: write the full prompts for manual generation in a web UI. No API calls.
   if (process.argv.includes("--prompts")) {
-    const text = batch.items.map((item) => `### ${item.id} (aspect ${ASPECT[item.kind]})\n${promptOf(item)}\n`).join("\n");
+    const text = (await Promise.all(batch.items.map(async (item) => `### ${item.id} (aspect ${aspectOf(item.kind, await canvasOf(item))})\n${promptOf(item)}\n`))).join("\n");
     writeFileSync(join(outDir, "prompts.md"), text);
     console.log(`Prompts: ${join(outDir, "prompts.md")}`);
     return;
@@ -249,9 +320,10 @@ async function main(): Promise<void> {
   console.log(processOnly ? `Batch ${batch.name}: processing ${rawDir}` : `Batch ${batch.name}: model ${model}, ${variants} variant(s) per item → ${outDir}`);
   const rawFiles = existsSync(rawDir) ? readdirSync(rawDir) : [];
 
-  const previews: Array<{ label: string; png: Buffer; kind: Item["kind"] }> = [];
+  const previews: Array<{ label: string; png: Buffer; kind: Kind }> = [];
   const report: string[] = [];
   for (const item of batch.items.filter((entry) => !only || only.includes(entry.id))) {
+    const canvas = await canvasOf(item);
     const pattern = new RegExp(`^${item.id}-\\d+\\.(png|jpe?g|webp)$`, "i");
     const fileNames = processOnly
       ? rawFiles.filter((file) => pattern.test(file))
@@ -259,9 +331,9 @@ async function main(): Promise<void> {
     for (const fileName of fileNames) {
       const name = fileName.replace(/\.[a-z]+$/i, "");
       try {
-        const raw = processOnly ? readFileSync(join(rawDir, fileName)) : await generate(key, model, promptOf(item), ASPECT[item.kind]);
+        const raw = processOnly ? readFileSync(join(rawDir, fileName)) : await generate(key, model, promptOf(item), aspectOf(item.kind, canvas));
         if (!processOnly) writeFileSync(join(rawDir, fileName), raw);
-        const png = await finish(raw, item.kind);
+        const png = await finish(raw, item.kind, canvas);
         const file = join(outDir, `${name}.png`);
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, png);

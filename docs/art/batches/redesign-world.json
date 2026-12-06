@@ -1,0 +1,104 @@
+{
+  "name": "redesign-world",
+  "description": "Redesign, cel-shaded animated-series style: points of interest, items, effects, the server cloud, capture badges and cables.",
+  "style": "Isometric strategy game art, 2:1 isometric view, camera about 30 degrees from above, 3/4 angle, light from top-left, soft shadow to bottom-right. Animated TV series look: flat cel-shaded colors with exactly one shadow tone, thin dark contour line, very clean simple shapes, no brush texture, no gradients. Bright clean colors with one strong accent color. Cartoon-stylized but not cute: no big eyes, no glossy plastic, no exaggerated smiles, no faces on objects, no realistic skin or wrinkles. Bold readable silhouette at small size. No text, no letters, no logos, no frame, no watermark.",
+  "kindStyle": {
+    "unit": "Single character, full body standing, centered, nothing cropped. Solid flat pure magenta background (#FF00FF) filling the whole image, no floor, no scenery. Do not use magenta or pink-purple tones on the subject except the salmon-pink skin.",
+    "sprite": "Single object standing on one isometric ground diamond, centered, nothing cropped, the base sits at the bottom of the image. Solid flat pure magenta background (#FF00FF) everywhere around the object, no extra ground, no scenery. Do not use magenta or pink-purple tones on the subject.",
+    "icon": "Single centered subject, nothing cropped, generous empty margin. Solid flat pure magenta background (#FF00FF) filling the whole image. Do not use magenta or pink-purple tones on the subject except the salmon-pink skin.",
+    "strip": "Wide landscape 16:9. The object runs perfectly straight and horizontal from the left edge to the right edge, cut off by both edges, no plugs, thin, centered vertically. Solid flat pure magenta background (#FF00FF) above and below. No magenta on the subject.",
+    "tile": "Seamless tileable square texture seen straight from above (orthographic top-down, no perspective, no horizon), the pattern fills the whole image edge to edge and wraps on all four sides. Ground only: no objects, no trees, no rocks bigger than a pebble, no shadows of objects, even lighting. Flat cel-shaded colors, two or three tones, simple shapes, no contour lines."
+  },
+  "items": [
+    {
+      "id": "poi-coffee",
+      "file": "world/poi-coffee.png",
+      "kind": "sprite",
+      "prompt": "A tiny coffee kiosk on a small grass tile: orange-and-white striped awning, a big coffee cup sign on the roof, a counter, a little chalkboard and a potted plant."
+    },
+    {
+      "id": "poi-geese",
+      "file": "world/poi-geese.png",
+      "kind": "sprite",
+      "prompt": "A small flock of three white geese with orange beaks standing together, one looking suspicious, one honking."
+    },
+    {
+      "id": "blet-coins",
+      "file": "world/blet-coins.png",
+      "kind": "icon",
+      "prompt": "A pile of shiny gold coins with a few stacks, each coin stamped with a simple star symbol."
+    },
+    {
+      "id": "resource-star",
+      "file": "world/resource-star.png",
+      "kind": "icon",
+      "prompt": "A chunky five-pointed gold star with a lighter highlight face, a resource marker."
+    },
+    {
+      "id": "iced-latte",
+      "file": "world/iced-latte.png",
+      "kind": "icon",
+      "prompt": "A takeaway iced latte in a clear plastic cup with layered coffee and milk, ice cubes, a dome lid and a green straw."
+    },
+    {
+      "id": "electric-spark",
+      "file": "world/electric-spark.png",
+      "kind": "icon",
+      "prompt": "A jagged electric spark bolt in bright cyan-white with a few small flying sparks."
+    },
+    {
+      "id": "sweat",
+      "file": "world/sweat.png",
+      "kind": "icon",
+      "prompt": "A single big sweat drop, light blue with a white highlight, comic style."
+    },
+    {
+      "id": "upgrade-smoke",
+      "file": "world/upgrade-smoke.png",
+      "kind": "icon",
+      "prompt": "A puff of soft white-grey smoke cloud made of round billows, comic style."
+    },
+    {
+      "id": "cloud-server",
+      "file": "world/cloud-server.png",
+      "kind": "sprite",
+      "prompt": "A fluffy white cumulus cloud floating in the air with a small server rack built into its middle: blinking green and blue status lights, a few cables dangling below like rain. A friendly-ordinary cloud, no face, no eyes, not cute, not scary."
+    },
+    {
+      "id": "hr-negotiation",
+      "file": "world/hr-negotiation.png",
+      "kind": "icon",
+      "prompt": "Capture badge: a round speech bubble with a Lorgoshka recruiter and a candidate shaking hands across a small table, salmon-pink skin, simple shapes."
+    },
+    {
+      "id": "robot-layoff",
+      "file": "world/robot-layoff.png",
+      "kind": "icon",
+      "prompt": "Capture badge: a round speech bubble with a cardboard box of office things (plant, mug) and a red downward arrow, a robot pincer hand handing it over."
+    },
+    {
+      "id": "cable-lorgo",
+      "file": "world/cable-lorgo.png",
+      "kind": "strip",
+      "prompt": "A straight horizontal segment of an office network cable lying flat: a blue LAN cable with small white clips and a strip of grey duct tape."
+    },
+    {
+      "id": "cable-lorgo-infected",
+      "file": "world/cable-lorgo-infected.png",
+      "kind": "strip",
+      "prompt": "The same straight blue LAN cable with white clips and duct tape, infected by malware: acid-green glitch sparks, small green corrupted pixel blocks along it, scorched black spots."
+    },
+    {
+      "id": "cable-robot",
+      "file": "world/cable-robot.png",
+      "kind": "strip",
+      "prompt": "A straight horizontal segment of an industrial fiber-optic cable lying flat: a ribbed dark graphite armored conduit with a glowing cyan core visible through narrow slots, metal rings at intervals."
+    },
+    {
+      "id": "cable-robot-infected",
+      "file": "world/cable-robot-infected.png",
+      "kind": "strip",
+      "prompt": "The same straight armored fiber-optic cable with metal rings, infected by malware: the core glows acid-green instead of cyan, glitch sparks, cracked slots, small green pixel blocks along it."
+    }
+  ]
+}

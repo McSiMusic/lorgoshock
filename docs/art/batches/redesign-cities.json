@@ -1,0 +1,80 @@
+{
+  "name": "redesign-cities",
+  "description": "Redesign, cel-shaded animated-series style: companies of both factions (levels 1-3), the neutral garage startup and the bridges.",
+  "style": "Isometric strategy game art, 2:1 isometric view, camera about 30 degrees from above, 3/4 angle, light from top-left, soft shadow to bottom-right. Animated TV series look: flat cel-shaded colors with exactly one shadow tone, thin dark contour line, very clean simple shapes, no brush texture, no gradients. Bright clean colors with one strong accent color. Cartoon-stylized but not cute: no big eyes, no glossy plastic, no exaggerated smiles, no faces on objects, no realistic skin or wrinkles. Bold readable silhouette at small size. No text, no letters, no logos, no frame, no watermark.",
+  "kindStyle": {
+    "unit": "Single character, full body standing, centered, nothing cropped. Solid flat pure magenta background (#FF00FF) filling the whole image, no floor, no scenery. Do not use magenta or pink-purple tones on the subject except the salmon-pink skin.",
+    "sprite": "Single object standing on one isometric ground diamond, centered, nothing cropped, the base sits at the bottom of the image. Solid flat pure magenta background (#FF00FF) everywhere around the object, no extra ground, no scenery. Do not use magenta or pink-purple tones on the subject.",
+    "icon": "Single centered subject, nothing cropped, generous empty margin. Solid flat pure magenta background (#FF00FF) filling the whole image. Do not use magenta or pink-purple tones on the subject except the salmon-pink skin.",
+    "strip": "Wide landscape 16:9. The object runs perfectly straight and horizontal from the left edge to the right edge, cut off by both edges, no plugs, thin, centered vertically. Solid flat pure magenta background (#FF00FF) above and below. No magenta on the subject.",
+    "tile": "Seamless tileable square texture seen straight from above (orthographic top-down, no perspective, no horizon), the pattern fills the whole image edge to edge and wraps on all four sides. Ground only: no objects, no trees, no rocks bigger than a pebble, no shadows of objects, even lighting. Flat cel-shaded colors, two or three tones, simple shapes, no contour lines."
+  },
+  "items": [
+    {
+      "id": "city-garage",
+      "file": "world/city-garage.png",
+      "kind": "sprite",
+      "prompt": "A neutral tiny startup in a garage: a one-storey garage with a half-open roller shutter, a desk with a computer inside, a hand-painted sign board with a lightbulb symbol, old tires and a ladder by the wall, a small satellite dish."
+    },
+    {
+      "id": "city-human-1",
+      "file": "world/city-human-1.png",
+      "kind": "sprite",
+      "prompt": "A small Lorgoshki startup office, level 1: a cozy one-storey brick building in mustard and brick-red, big window with warm light and laptops on a desk, a sign board with a pink lightbulb symbol, a bicycle and a stack of pizza boxes by the door, a satellite dish on the flat roof."
+    },
+    {
+      "id": "city-human-2",
+      "file": "world/city-human-2.png",
+      "kind": "sprite",
+      "prompt": "A growing Lorgoshki company, level 2: a three-storey office with big windows showing people at desks, green plants and a terrace with a parasol on the roof, solar panels, warm orange and teal walls."
+    },
+    {
+      "id": "city-human-3",
+      "file": "world/city-human-3.png",
+      "kind": "sprite",
+      "prompt": "A big Lorgoshki tech campus tower, level 3: a slim tall glass-and-teal tower with green terraces and trees on several levels, a rooftop garden and antennas, warm lit windows."
+    },
+    {
+      "id": "city-robot-1",
+      "file": "world/city-robot-1.png",
+      "kind": "sprite",
+      "prompt": "A small Robot company, level 1: a low dark graphite industrial server hangar with cyan light strips, a big open gate with a robot arm inside, ventilation units on the roof, yellow-black hazard stripes on the floor."
+    },
+    {
+      "id": "city-robot-2",
+      "file": "world/city-robot-2.png",
+      "kind": "sprite",
+      "prompt": "A growing Robot company, level 2: a two-storey data-center block in dark graphite with glowing cyan server windows, big cooling fans on the roof, cables, a loading door."
+    },
+    {
+      "id": "city-robot-3",
+      "file": "world/city-robot-3.png",
+      "kind": "sprite",
+      "prompt": "A big Robot corporation, level 3: a slim tall dark graphite server tower with vertical cyan light lines, an antenna spire on top, buttressed base."
+    },
+    {
+      "id": "bridge-human-x",
+      "file": "world/bridge-human-x.png",
+      "kind": "sprite",
+      "prompt": "A short wooden footbridge with stone ends and simple wooden railings, running diagonally from bottom-left to top-right in isometric view."
+    },
+    {
+      "id": "bridge-human-y",
+      "file": "world/bridge-human-y.png",
+      "kind": "sprite",
+      "prompt": "A short wooden footbridge with stone ends and simple wooden railings, running diagonally from bottom-right to top-left in isometric view."
+    },
+    {
+      "id": "bridge-robot-x",
+      "file": "world/bridge-robot-x.png",
+      "kind": "sprite",
+      "prompt": "A short futuristic steel bridge in dark graphite with glowing cyan rails and cable trays, running diagonally from bottom-left to top-right in isometric view."
+    },
+    {
+      "id": "bridge-robot-y",
+      "file": "world/bridge-robot-y.png",
+      "kind": "sprite",
+      "prompt": "A short futuristic steel bridge in dark graphite with glowing cyan rails and cable trays, running diagonally from bottom-right to top-left in isometric view."
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "name": "redesign-lorgo",
+  "description": "Redesign, cel-shaded animated-series style: all Lorgoshki units with grade colors (junior orange-yellow, middle teal, senior navy with mustard, courier red) and the start-screen face.",
+  "style": "Isometric strategy game art, 2:1 isometric view, camera about 30 degrees from above, 3/4 angle, light from top-left, soft shadow to bottom-right. Animated TV series look: flat cel-shaded colors with exactly one shadow tone, thin dark contour line, very clean simple shapes, no brush texture, no gradients. Bright clean colors with one strong accent color. Cartoon-stylized but not cute: no big eyes, no glossy plastic, no exaggerated smiles, no faces on objects, no realistic skin or wrinkles. Bold readable silhouette at small size. No text, no letters, no logos, no frame, no watermark.",
+  "kindStyle": {
+    "unit": "Single character, full body standing, centered, nothing cropped. Solid flat pure magenta background (#FF00FF) filling the whole image, no floor, no scenery. Do not use magenta or pink-purple tones on the subject except the salmon-pink skin.",
+    "sprite": "Single object standing on one isometric ground diamond, centered, nothing cropped, the base sits at the bottom of the image. Solid flat pure magenta background (#FF00FF) everywhere around the object, no extra ground, no scenery. Do not use magenta or pink-purple tones on the subject.",
+    "icon": "Single centered subject, nothing cropped, generous empty margin. Solid flat pure magenta background (#FF00FF) filling the whole image. Do not use magenta or pink-purple tones on the subject except the salmon-pink skin.",
+    "strip": "Wide landscape 16:9. The object runs perfectly straight and horizontal from the left edge to the right edge, cut off by both edges, no plugs, thin, centered vertically. Solid flat pure magenta background (#FF00FF) above and below. No magenta on the subject.",
+    "tile": "Seamless tileable square texture seen straight from above (orthographic top-down, no perspective, no horizon), the pattern fills the whole image edge to edge and wraps on all four sides. Ground only: no objects, no trees, no rocks bigger than a pebble, no shadows of objects, even lighting. Flat cel-shaded colors, two or three tones, simple shapes, no contour lines."
+  },
+  "lorgo": "The character is a Lorgoshka: a humanoid alien with saturated warm salmon-pink skin, clearly non-human, and soft rounded fleshy head crests instead of hair. Adult face: small calm eyes with a highlight, clear eyebrows, defined nose and jaw, smooth skin without pores or wrinkles, age shown by accessories not wrinkles. Big head, one third of the body height (about two and a half heads tall), compact body, slightly short legs, slightly oversized hands and shoes, simple chunky silhouette. Clean neat clothes, no dirt. Tired-optimist expression.",
+  "items": [
+    {
+      "id": "lorgo-junior-man",
+      "file": "units/mobile-lorgo-junior-man.png",
+      "kind": "unit",
+      "prompt": "{lorgo} Male junior developer, early twenties, slightly nervous posture, warm orange-yellow hoodie, navy backpack with a few stickers, blue jeans, white sneakers, cheap laptop under the arm, lanyard with a visitor badge."
+    },
+    {
+      "id": "lorgo-junior-woman",
+      "file": "units/mobile-lorgo-junior-woman.png",
+      "kind": "unit",
+      "prompt": "{lorgo} Female junior developer, clearly a woman (softer face, narrower shoulders, crests falling to the jawline like a bob haircut or tied in a low bun, small earrings), early twenties, slightly nervous posture, warm orange-yellow hoodie, canvas tote bag, dark jeans, white sneakers, paper cup of coffee and a phone, lanyard with a visitor badge."
+    },
+    {
+      "id": "lorgo-middle-man",
+      "file": "units/mobile-lorgo-middle-man.png",
+      "kind": "unit",
+      "prompt": "{lorgo} Male mid-level developer, about thirty, confident but tired, bright teal overshirt over a white t-shirt, headset around the neck, coffee mug in one hand, laptop in the other, beige chinos, brown shoes."
+    },
+    {
+      "id": "lorgo-middle-woman",
+      "file": "units/mobile-lorgo-middle-woman.png",
+      "kind": "unit",
+      "prompt": "{lorgo} Female mid-level developer, clearly a woman (softer face, narrower shoulders, crests falling to the jawline like a bob haircut or tied in a low bun, small earrings), about thirty, confident but tired, bright teal overshirt over a white t-shirt, headset around the neck, coffee mug in one hand, laptop in the other, beige trousers, brown boots."
+    },
+    {
+      "id": "lorgo-senior-man",
+      "file": "units/mobile-lorgo-senior-man.png",
+      "kind": "unit",
+      "prompt": "{lorgo} Male senior engineer, around forty-five, calm commanding stance, greyish-pink crests, short grey beard, glasses, dark navy blazer over a mustard-yellow t-shirt, silver laptop held at the side, dark jeans, brown leather shoes. Has seen every hype cycle."
+    },
+    {
+      "id": "lorgo-senior-woman",
+      "file": "units/mobile-lorgo-senior-woman.png",
+      "kind": "unit",
+      "prompt": "{lorgo} Female senior engineer, clearly a woman (softer face, narrower shoulders, crests falling to the jawline like a bob haircut or tied in a low bun, small earrings), around forty-five, calm commanding stance, greyish-pink crests tied in a low bun, glasses, dark navy blazer over a mustard-yellow t-shirt, silver laptop held at the side, dark trousers, brown leather boots. Has seen every hype cycle."
+    },
+    {
+      "id": "lorgo-courier-man",
+      "file": "units/mobile-lorgo-courier-man.png",
+      "kind": "unit",
+      "prompt": "{lorgo} Male delivery courier riding a compact electric kick scooter, bright red windbreaker, big red insulated delivery backpack box, bicycle helmet with crests sticking out, cycling gloves, phone holder on the handlebar. Scooter and courier fully in frame."
+    },
+    {
+      "id": "lorgo-courier-woman",
+      "file": "units/mobile-lorgo-courier-woman.png",
+      "kind": "unit",
+      "prompt": "{lorgo} Female delivery courier, clearly a woman (softer face, narrower shoulders, crests falling to the jawline like a bob haircut or tied in a low bun, small earrings), riding a compact electric kick scooter, bright red windbreaker, big red insulated delivery backpack box, bicycle helmet with crests falling to the jawline, cycling gloves, phone holder on the handlebar. Scooter and courier fully in frame."
+    },
+    {
+      "id": "face-lorgo",
+      "file": "world/face-lorgo.png",
+      "kind": "icon",
+      "canvas": {
+        "width": 256,
+        "height": 256
+      },
+      "prompt": "{lorgo} Head-and-shoulders portrait, three-quarter view, of a Lorgoshka junior developer in a warm orange-yellow hoodie with a lanyard, calm tired-optimist expression, looking slightly to the side."
+    }
+  ]
+}

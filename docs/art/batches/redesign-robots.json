@@ -1,0 +1,67 @@
+{
+  "name": "redesign-robots",
+  "description": "Redesign, cel-shaded animated-series style: all Robot units (worker v1-v3 with distinct colors, virus, rover, chatbot, framework) and the start-screen face.",
+  "style": "Isometric strategy game art, 2:1 isometric view, camera about 30 degrees from above, 3/4 angle, light from top-left, soft shadow to bottom-right. Animated TV series look: flat cel-shaded colors with exactly one shadow tone, thin dark contour line, very clean simple shapes, no brush texture, no gradients. Bright clean colors with one strong accent color. Cartoon-stylized but not cute: no big eyes, no glossy plastic, no exaggerated smiles, no faces on objects, no realistic skin or wrinkles. Bold readable silhouette at small size. No text, no letters, no logos, no frame, no watermark.",
+  "kindStyle": {
+    "unit": "Single character, full body standing, centered, nothing cropped. Solid flat pure magenta background (#FF00FF) filling the whole image, no floor, no scenery. Do not use magenta or pink-purple tones on the subject except the salmon-pink skin.",
+    "sprite": "Single object standing on one isometric ground diamond, centered, nothing cropped, the base sits at the bottom of the image. Solid flat pure magenta background (#FF00FF) everywhere around the object, no extra ground, no scenery. Do not use magenta or pink-purple tones on the subject.",
+    "icon": "Single centered subject, nothing cropped, generous empty margin. Solid flat pure magenta background (#FF00FF) filling the whole image. Do not use magenta or pink-purple tones on the subject except the salmon-pink skin.",
+    "strip": "Wide landscape 16:9. The object runs perfectly straight and horizontal from the left edge to the right edge, cut off by both edges, no plugs, thin, centered vertically. Solid flat pure magenta background (#FF00FF) above and below. No magenta on the subject.",
+    "tile": "Seamless tileable square texture seen straight from above (orthographic top-down, no perspective, no horizon), the pattern fills the whole image edge to edge and wraps on all four sides. Ground only: no objects, no trees, no rocks bigger than a pebble, no shadows of objects, even lighting. Flat cel-shaded colors, two or three tones, simple shapes, no contour lines."
+  },
+  "robot": "Robots are industrial and functional, a little scuffed, no face, no eyes, no mouth: sensors, visor strips, small screens and indicator lights only.",
+  "items": [
+    {
+      "id": "robot-v1",
+      "file": "units/mobile-robot-worker-v1.png",
+      "kind": "unit",
+      "prompt": "{robot} Industrial humanoid worker robot, first generation: boxy slightly hunched body in yellow paint with grey joints, a small square status screen instead of a face showing a single green dot, simple pincer hands, a stenciled number on the chest, an employee ID tag clipped on."
+    },
+    {
+      "id": "robot-v2",
+      "file": "units/mobile-robot-worker-v2.png",
+      "kind": "unit",
+      "prompt": "{robot} Industrial humanoid worker robot, second generation, same family as the yellow worker but upgraded: taller and broader, white and teal armor plates, liquid-cooling tubes with blue coolant along the arms, a wider visor screen instead of a face, an employee ID tag."
+    },
+    {
+      "id": "robot-v3",
+      "file": "units/mobile-robot-worker-v3.png",
+      "kind": "unit",
+      "prompt": "{robot} Industrial humanoid worker robot, third generation, same family: a heavy exoskeleton frame in dark graphite with bright orange accents, reinforced shoulders, hydraulic pistons on the legs, a narrow glowing orange sensor visor, a gold employee-of-the-month tag."
+    },
+    {
+      "id": "robot-virus",
+      "file": "units/mobile-robot-virus.png",
+      "kind": "unit",
+      "prompt": "{robot} A small sneaky malware robot: a compact crawling spider-like drone the size of a cat, dark graphite casing with acid-green circuit lines, a small cracked screen with a green glitchy warning triangle, thin jointed legs, a trailing data cable like a tail."
+    },
+    {
+      "id": "robot-rover",
+      "file": "units/mobile-robot-rover.png",
+      "kind": "unit",
+      "prompt": "{robot} A heavy six-wheeled industrial robot rover, squat and armored, olive-green and yellow hazard-striped plates, a rotating amber warning beacon on top, a front bulldozer plow, a small scanner mast, built to block deliveries."
+    },
+    {
+      "id": "robot-chatbot",
+      "file": "units/mobile-robot-chatbot.png",
+      "kind": "unit",
+      "prompt": "{robot} A slim call-center robot on two thin legs, light blue-grey casing, a boxy head that is a flat dark screen showing a glowing cyan speech bubble with three dots, an old office telephone headset with a microphone boom clamped to its head, a coiled cord."
+    },
+    {
+      "id": "robot-framework",
+      "file": "units/mobile-robot-framework.png",
+      "kind": "unit",
+      "prompt": "{robot} A squat artillery robot on a three-legged tripod base, yellow and graphite plates, a short stubby launcher tube on its back angled up, a rack of glowing acid-green cube-shaped software modules on its side, a few cables."
+    },
+    {
+      "id": "face-robot",
+      "file": "world/face-robot.png",
+      "kind": "icon",
+      "canvas": {
+        "width": 256,
+        "height": 256
+      },
+      "prompt": "{robot} Head-and-shoulders portrait, three-quarter view, of the yellow first-generation worker robot: square head with a small status screen showing a single green dot, boxy yellow shoulders with grey joints and an employee ID tag."
+    }
+  ]
+}
