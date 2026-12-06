@@ -830,7 +830,11 @@ describe("game worker commands", () => {
     expect({ x: bot.x, y: bot.y }).toEqual({ x: base.x, y: base.y });
     expect(base.owner).toBeNull();
     expect(base.capture?.unitId).toBe(bot.id);
-    worker.send({ type: "END_TURN" });
+    // The AI's attempt is a seeded roll: a miss keeps the unit and the talks, and it tries again next turn.
+    for (let turn = 0; turn < 8 && base.owner === null; turn++) {
+      worker.send({ type: "END_TURN" });
+      if (base.owner === null) expect(base.capture?.unitId).toBe(bot.id);
+    }
     expect(base.owner).toBe(game.botFaction);
     expect(base.capture).toBeUndefined();
   });

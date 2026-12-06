@@ -1,5 +1,5 @@
 import type { Base, BotAction, Cable, CombatEvent, CourierEvent, DeliveryItem, Faction, GameCommand, GameEvent, GameState, IncomeEvent, MovementEvent, PulseEvent, ResourceEvent, Tile, Unit, UnitKind } from "./model";
-import { AI_STRATEGIES, CITY_EFFECT_TURNS, COFFEE_THROW_DAMAGE, DELIVERY_ITEMS, FRAMEWORK_AREA, UNIT_BY_TIER, UNIT_DEFINITIONS, UNIT_NAMES_EN } from "./model";
+import { AI_STRATEGIES, CAPTURE_BONUS_TOKENS, CITY_EFFECT_TURNS, COFFEE_THROW_DAMAGE, DELIVERY_ITEMS, FRAMEWORK_AREA, UNIT_BY_TIER, UNIT_DEFINITIONS, UNIT_NAMES_EN } from "./model";
 import { hash, makeIdentity } from "./names";
 import { STARLINKEDIN_BRANCH, TECHNOLOGIES, researchCost } from "./technologies";
 import {
@@ -26,6 +26,8 @@ import {
   cityIncome,
   isUnitVisibleTo,
   captureExtremes,
+  captureBonusRoll,
+  captureBonusZone,
   captureRoll,
   captureZone,
   isStopInZone,
@@ -83,7 +85,7 @@ export type EngineOptions = {
     stun?(attacker: Unit, target: Unit): void;
     strike?(attacker: Unit, hits: number, xpLost: number, kills: number): void;
     /** A takeover attempt: `attempt` is 1 for the first try. */
-    capture?(unit: Unit, base: Base, success: boolean, attempt: number): void;
+    capture?(unit: Unit, base: Base, success: boolean, attempt: number, bonus: boolean): void;
   };
 };
 
@@ -785,7 +787,9 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
     const attempt = (base.capture.attempts ?? 0) + 1;
     const zone = captureZone(game, base);
     const success = stop === undefined ? captureRoll(game, base) : isStopInZone(zone, stop);
-    options.observer?.capture?.(unit, base, success, attempt);
+    const bonusZone = captureBonusZone(game, base);
+    const bonus = success && (stop === undefined ? captureBonusRoll(game, base) : bonusZone !== null && isStopInZone(bonusZone, stop));
+    options.observer?.capture?.(unit, base, success, attempt, bonus);
     if (!success) {
       failCapture(base, unit, stop === undefined ? undefined : stop < zone.start ? "low" : "high");
       return true;
@@ -798,6 +802,15 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
     if (unit.faction === game.playerFaction || game.tiles[base.y * game.size + base.x]?.explored) {
       notify(unit.faction === "robots" ? `${unit.name.ru}: сокращение в «${base.name.ru}» завершено.` : `${unit.name.ru} получает оффер от «${base.name.ru}»!`,
         unit.faction === "robots" ? `${unit.name.en} completed the layoff at ${base.name.en}.` : `${unit.name.en} received an offer from ${base.name.en}!`);
+    }
+    if (bonus) {
+      // The bonus strip: a stop right at the edge of "acceptable". Paid on top of the takeover.
+      game.tokens[unit.faction] += CAPTURE_BONUS_TOKENS;
+      if (unit.faction === game.playerFaction) incomeEvents.push({ id: ++ids.income, x: base.x, y: base.y, amount: CAPTURE_BONUS_TOKENS });
+      if (unit.faction === game.playerFaction || game.tiles[base.y * game.size + base.x]?.explored) {
+        notify(unit.faction === "robots" ? `Идеальное сокращение: ровно на грани допустимого. Бонус совета директоров +${CAPTURE_BONUS_TOKENS} токена.` : `Идеальный собес: продал себя ровно на грани наглости. Подъёмные +${CAPTURE_BONUS_TOKENS} токена.`,
+          unit.faction === "robots" ? `Perfect layoff, right at the edge of legal. Board bonus: +${CAPTURE_BONUS_TOKENS} tokens.` : `Perfect interview, right at the edge of cheeky. Signing bonus: +${CAPTURE_BONUS_TOKENS} tokens.`);
+      }
     }
     unit.homeBaseId = base.id;
     unit.moved = true;

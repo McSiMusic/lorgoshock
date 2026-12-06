@@ -3,7 +3,8 @@ import { runAiTurn } from "./ai";
 import { applyCommand } from "./engine";
 import { checkInvariants } from "./invariants";
 import type { Base, Faction, GameState, Unit } from "./model";
-import { canMoveTo, captureChance, captureExtremes, captureRoll, captureZone, captureZoneWidth, createGame, revealAround } from "./rules";
+import { CAPTURE_BONUS_TOKENS, CAPTURE_BONUS_WIDTH } from "./model";
+import { canMoveTo, captureBonusRoll, captureBonusZone, captureChance, captureExtremes, captureRoll, captureZone, captureZoneWidth, createGame, revealAround } from "./rules";
 import { savedGameSchema } from "./save";
 import { centreStop } from "./testing/capture";
 
@@ -31,10 +32,10 @@ const missStop = (game: GameState, base: Base) => {
 };
 
 describe("Sell yourself: the zone", () => {
-  it("narrows with the company level, widens by 8% per failed attempt and stops at 90%", () => {
-    expect([1, 2, 3, 4].map((rank) => captureZoneWidth({ rank }))).toEqual([0.4, 0.3, 0.22, 0.16]);
-    expect(captureZoneWidth({ rank: 1, capture: { unitId: "u", faction: "robots", readyTurn: 1, attempts: 2 } })).toBe(0.56);
-    expect(captureZoneWidth({ rank: 1, capture: { unitId: "u", faction: "robots", readyTurn: 1, attempts: 20 } })).toBe(0.9);
+  it("narrows with the company level, widens by 6% per failed attempt and stops at 60%", () => {
+    expect([1, 2, 3, 4].map((rank) => captureZoneWidth({ rank }))).toEqual([0.3, 0.22, 0.16, 0.12]);
+    expect(captureZoneWidth({ rank: 1, capture: { unitId: "u", faction: "robots", readyTurn: 1, attempts: 2 } })).toBe(0.42);
+    expect(captureZoneWidth({ rank: 1, capture: { unitId: "u", faction: "robots", readyTurn: 1, attempts: 20 } })).toBe(0.6);
   });
 
   it("sits inside the scale, deterministically, and moves between attempts", () => {
@@ -48,9 +49,9 @@ describe("Sell yourself: the zone", () => {
   });
 
   it("gives the AI the chance of a typical player, not the bare width", () => {
-    expect(captureChance(0.4)).toBeCloseTo(0.9);
-    expect(captureChance(0.16)).toBeCloseTo(0.49);
-    expect(captureChance(0.35)).toBeCloseTo(0.84);
+    expect(captureChance(0.3)).toBeCloseTo(0.66);
+    expect(captureChance(0.12)).toBeCloseTo(0.294);
+    expect(captureChance(0.6)).toBeCloseTo(0.945);
     expect(captureChance(0.9)).toBeCloseTo(0.97);
   });
 
@@ -60,6 +61,44 @@ describe("Sell yourself: the zone", () => {
       const ends = captureExtremes(game, base, faction);
       expect(ends.low.ru && ends.low.en && ends.high.ru && ends.high.en).toBeTruthy();
     }
+  });
+});
+
+describe("Sell yourself: the bonus strip", () => {
+  it("is a narrow strip at one edge inside the green zone, and absent in the tutorial", () => {
+    const sides = new Set<string>();
+    for (let index = 0; index < 20; index++) {
+      const { game, base } = ripe("lorgoshki", `bonus-${index}`);
+      const zone = captureZone(game, base);
+      const bonus = captureBonusZone(game, base)!;
+      expect(bonus.width).toBe(CAPTURE_BONUS_WIDTH);
+      expect(bonus.start).toBeGreaterThanOrEqual(zone.start);
+      expect(bonus.start + bonus.width).toBeLessThanOrEqual(zone.start + zone.width + 1e-9);
+      sides.add(bonus.start === zone.start ? "low" : "high");
+      expect(captureBonusZone({ ...game, tutorial: { faction: "lorgoshki", step: 0 } }, base)).toBeNull();
+    }
+    expect(sides.size).toBe(2);
+  });
+
+  it("a stop in the strip takes the company and pays the bonus; the middle of the zone does not", () => {
+    for (const faction of ["lorgoshki", "robots"] as const) {
+      const { game, base, unit } = ripe(faction);
+      const bonus = captureBonusZone(game, base)!;
+      const won = ok(game, { type: "CAPTURE", baseId: base.id, unitId: unit.id, stop: bonus.start + bonus.width / 2 });
+      const plain = ok(game, { type: "CAPTURE", baseId: base.id, unitId: unit.id, stop: centreStop(game, base) });
+      expect(won.bases.find((entry) => entry.id === base.id)!.owner).toBe(faction);
+      expect(won.tokens[faction] - plain.tokens[faction]).toBe(CAPTURE_BONUS_TOKENS);
+      expect(won.logs.some((entry) => entry.en.includes(`+${CAPTURE_BONUS_TOKENS} tokens`) && entry.ru.includes(`+${CAPTURE_BONUS_TOKENS} токена`))).toBe(true);
+      expect(checkInvariants(won)).toEqual([]);
+    }
+  });
+
+  it("the AI hits it about as often as a typical player puts a hit into the strip", () => {
+    let bonuses = 0;
+    for (let index = 0; index < 4000; index++) {
+      if (captureBonusRoll({ seed: `bonus-roll-${index}`, turn: 3, tutorial: undefined }, { id: "base-1", rank: 1, capture: { unitId: "u", faction: "robots", readyTurn: 3 } })) bonuses++;
+    }
+    expect(Math.abs(bonuses / 4000 - captureChance(CAPTURE_BONUS_WIDTH) / captureChance(0.3))).toBeLessThan(0.03);
   });
 });
 
@@ -82,7 +121,7 @@ describe("Sell yourself: attempts", () => {
     expect(state.units.find((entry) => entry.id === unit.id)).toMatchObject({ x: base.x, y: base.y, moved: true, attacked: true });
     expect(state.logs[0].ru).toContain("Мы вам перезвоним");
     expect(state.logs[0].en).toContain("We'll call you back");
-    expect(captureZoneWidth(city)).toBe(0.48);
+    expect(captureZoneWidth(city)).toBe(0.36);
     expect(checkInvariants(state)).toEqual([]);
     expect(applyCommand(state, { type: "CAPTURE", baseId: base.id, unitId: unit.id, stop: centreStop(state, city) }).ok).toBe(false);
 
@@ -120,7 +159,7 @@ describe("Sell yourself: attempts", () => {
     const second = ok(game, { type: "CAPTURE", baseId: base.id, unitId: unit.id });
     expect(second.bases.find((entry) => entry.id === base.id)).toEqual(first.bases.find((entry) => entry.id === base.id));
 
-    for (const [rank, chance] of [[1, 0.9], [4, 0.49]] as const) {
+    for (const [rank, chance] of [[1, 0.66], [4, 0.294]] as const) {
       let wins = 0;
       for (let index = 0; index < 2000; index++) {
         if (captureRoll({ seed: `roll-${index}`, turn: 3 }, { id: "base-1", rank, capture: { unitId: "u", faction: "robots", readyTurn: 3 } })) wins++;

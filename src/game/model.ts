@@ -57,9 +57,12 @@ export const ROVER_RADIUS = 2;
 export const STUN_RANGE = 2;
 export const FRAMEWORK_AREA = 1;
 /** "Sell yourself" takeover minigame: green zone width by company level (1–4), bonus per failed attempt, cap. */
-export const CAPTURE_ZONE_BY_RANK = [0.4, 0.3, 0.22, 0.16] as const;
-export const CAPTURE_ZONE_STEP = 0.08;
-export const CAPTURE_ZONE_MAX = 0.9;
+export const CAPTURE_ZONE_BY_RANK = [0.3, 0.22, 0.16, 0.12] as const;
+export const CAPTURE_ZONE_STEP = 0.06;
+export const CAPTURE_ZONE_MAX = 0.6;
+/** A narrow strip at one edge of the green zone: a stop there pays a bonus on top of the takeover. */
+export const CAPTURE_BONUS_WIDTH = 0.04;
+export const CAPTURE_BONUS_TOKENS = 2;
 
 export type Unit = Identity & {
   id: string;

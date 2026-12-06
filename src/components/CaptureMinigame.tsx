@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CAPTURE_ZONE_STEP, type Faction } from "../game/model";
+import { CAPTURE_BONUS_TOKENS, CAPTURE_ZONE_STEP, type Faction } from "../game/model";
 import { isStopInZone } from "../game/rules";
 
 type Localized = { ru: string; en: string };
@@ -15,6 +15,8 @@ export type CaptureAttempt = {
   faction: Faction;
   attempt: number;
   zone: { start: number; width: number };
+  /** The narrow gold strip at one edge of the green zone (+tokens); none in the tutorial. */
+  bonus: { start: number; width: number } | null;
   extremes: { low: Localized; high: Localized };
 };
 
@@ -22,6 +24,7 @@ const TEXT = {
   en: {
     lorgoTitle: "Sell yourself: {city}", robotTitle: "Layoff at {city}",
     hint: "Stop the pointer in the green zone: tap anywhere on the screen (or press Space).",
+    bonusHint: "Gold strip at the edge: +{t} tokens. Bold, but not too bold.", bonusWin: "Right at the edge: +{t} tokens!",
     zone: "Zone {w}%", attempt: "attempt {n}", wider: "+{b}% for the earlier tries",
     start: "START", cancel: "Not now", tap: "TAP ANYWHERE!",
     lorgoWin: "Offer! You're hired.", robotWin: "Layoff approved. Efficiency +1.",
@@ -30,6 +33,7 @@ const TEXT = {
   ru: {
     lorgoTitle: "Продай себя: «{city}»", robotTitle: "Сокращение в «{city}»",
     hint: "Останови указатель в зелёной зоне: тапни в любом месте экрана (или нажми пробел).",
+    bonusHint: "Золотая полоска у края: +{t} токена. Смело, но не слишком.", bonusWin: "Ровно на грани: +{t} токена!",
     zone: "Зона {w}%", attempt: "попытка {n}", wider: "+{b}% за прошлые попытки",
     start: "НАЧАТЬ", cancel: "Не сейчас", tap: "ТАПНИ КУДА УГОДНО!",
     lorgoWin: "Оффер! Тебя взяли.", robotWin: "Сокращение согласовано. Эффективность +1.",
@@ -37,9 +41,9 @@ const TEXT = {
   },
 } as const;
 
-/** One pass from end to end; slower with reduced motion. Tuned so a 40% zone is caught about 9 times out of 10. */
-const PASS_MS = 1400;
-const REDUCED_PASS_MS = 2240;
+/** One pass from end to end; slower with reduced motion. Tuned so a 30% zone is caught about 2 times out of 3. */
+const PASS_MS = 1100;
+const REDUCED_PASS_MS = 1760;
 const RESULT_MS = 1500;
 
 /** Ping-pong position on the 0..1 scale. */
@@ -58,7 +62,7 @@ type Props = {
 export default function CaptureMinigame({ attempt, language, onStop, onClose }: Props) {
   const text = TEXT[language];
   const [phase, setPhase] = useState<"ready" | "running" | "result">("ready");
-  const [result, setResult] = useState<{ stop: number; success: boolean } | null>(null);
+  const [result, setResult] = useState<{ stop: number; success: boolean; bonus: boolean } | null>(null);
   const pointerRef = useRef<HTMLDivElement>(null);
   const startRef = useRef(0);
   const frameRef = useRef(0);
@@ -80,10 +84,11 @@ export default function CaptureMinigame({ attempt, language, onStop, onClose }: 
     cancelAnimationFrame(frameRef.current);
     const value = Math.round(pointerAt(performance.now() - startRef.current, passRef.current) * 1000) / 1000;
     place(value);
-    setResult({ stop: value, success: isStopInZone(attempt.zone, value) });
+    const success = isStopInZone(attempt.zone, value);
+    setResult({ stop: value, success, bonus: success && attempt.bonus !== null && isStopInZone(attempt.bonus, value) });
     setPhase("result");
     onStop(value);
-  }, [attempt.zone, onStop, phase, place]);
+  }, [attempt.bonus, attempt.zone, onStop, phase, place]);
 
   // The pointer moves in an animation frame loop that writes the style directly: no React state per frame.
   useEffect(() => {
@@ -129,6 +134,7 @@ export default function CaptureMinigame({ attempt, language, onStop, onClose }: 
         </p>
         <div className="capture-scale" aria-hidden="true">
           <div className="capture-zone" style={{ left: `${attempt.zone.start * 100}%`, width: `${attempt.zone.width * 100}%` }} />
+          {attempt.bonus && <div className="capture-bonus" style={{ left: `${attempt.bonus.start * 100}%`, width: `${attempt.bonus.width * 100}%` }} />}
           <div className="capture-pointer" ref={pointerRef} style={{ left: "0%" }} />
         </div>
         <div className="capture-ends">
@@ -136,7 +142,7 @@ export default function CaptureMinigame({ attempt, language, onStop, onClose }: 
           <span>{attempt.extremes.high[language]}</span>
         </div>
         {phase === "ready" && <>
-          <p className="capture-game-hint">{text.hint}</p>
+          <p className="capture-game-hint">{text.hint}{attempt.bonus ? ` ${text.bonusHint.replace("{t}", String(CAPTURE_BONUS_TOKENS))}` : ""}</p>
           <div className="capture-game-actions">
             <button type="button" className="capture-game-cancel" onClick={onClose}>{text.cancel}</button>
             <button type="button" className="launch-button capture-game-start" onClick={start} autoFocus>{text.start} <span>↗</span></button>
@@ -144,7 +150,7 @@ export default function CaptureMinigame({ attempt, language, onStop, onClose }: 
         </>}
         {phase === "running" && <p className="capture-game-tap" role="status">{text.tap}</p>}
         {phase === "result" && result && <p className="capture-game-result" role="status">
-          {result.success ? (robots ? text.robotWin : text.lorgoWin) : <>
+          {result.success ? <>{robots ? text.robotWin : text.lorgoWin}{result.bonus && <> <strong>{text.bonusWin.replace("{t}", String(CAPTURE_BONUS_TOKENS))}</strong></>}</> : <>
             <strong>{robots ? text.robotLose : text.lorgoLose}</strong> {side?.[language]}. <span>{text.retry}</span>
           </>}
         </p>}

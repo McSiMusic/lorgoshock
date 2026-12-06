@@ -30,7 +30,7 @@ export type GameResult = {
   /** Social networks: chatbot stuns, framework strikes, enemies hit, XP knocked off and kills by strikes. */
   social: { stuns: number; strikes: number; hits: number; xpLost: number; kills: number };
   /** "Sell yourself" takeover attempts per faction: tries, successes and the sum of the attempt numbers that succeeded. */
-  captures: Record<Faction, { attempts: number; successes: number; attemptSum: number }>;
+  captures: Record<Faction, { attempts: number; successes: number; attemptSum: number; bonuses: number }>;
   /** AI strategies per side: the opening one, turns spent in each, switches and entries into Defense. */
   strategies: Record<Faction, StrategyTrack>;
   rejected: number;
@@ -80,7 +80,7 @@ export function playGame(options: GameOptions): GameResult {
     sabotage: { incomeLost: { lorgoshki: 0, robots: 0 }, income: { lorgoshki: 0, robots: 0 }, virusesRevealed: 0 },
     deliveries: { ordered: {}, delivered: 0, failed: 0 },
     social: { stuns: 0, strikes: 0, hits: 0, xpLost: 0, kills: 0 },
-    captures: { lorgoshki: { attempts: 0, successes: 0, attemptSum: 0 }, robots: { attempts: 0, successes: 0, attemptSum: 0 } },
+    captures: { lorgoshki: { attempts: 0, successes: 0, attemptSum: 0, bonuses: 0 }, robots: { attempts: 0, successes: 0, attemptSum: 0, bonuses: 0 } },
     strategies: {
       lorgoshki: { start: null, turns: {}, switches: 0, defenseEntries: 0 },
       robots: { start: null, turns: {}, switches: 0, defenseEntries: 0 },
@@ -93,13 +93,14 @@ export function playGame(options: GameOptions): GameResult {
         result.damageByKind[attacker.kind] = (result.damageByKind[attacker.kind] ?? 0) + dealt;
         if (lethal) result.killsByKind[attacker.kind] = (result.killsByKind[attacker.kind] ?? 0) + 1;
       },
-      capture(unit, _base, success, attempt) {
+      capture(unit, _base, success, attempt, bonus) {
         const entry = result.captures[unit.faction];
         entry.attempts += 1;
         if (success) {
           entry.successes += 1;
           entry.attemptSum += attempt;
         }
+        if (bonus) entry.bonuses += 1;
       },
       stun() {
         result.social.stuns += 1;

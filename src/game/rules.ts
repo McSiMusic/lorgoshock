@@ -1,4 +1,5 @@
 import {
+  CAPTURE_BONUS_WIDTH,
   CAPTURE_ZONE_BY_RANK,
   CAPTURE_ZONE_MAX,
   CAPTURE_ZONE_STEP,
@@ -223,7 +224,7 @@ export function strikePreview(state: GameState, attacker: Unit, at: { x: number;
 
 type Localized = { ru: string; en: string };
 
-/** "Sell yourself": green zone width for the next attempt (company level, +8% per failed attempt, capped). */
+/** "Sell yourself": green zone width for the next attempt (company level, +6% per failed attempt, capped). */
 export function captureZoneWidth(base: Pick<Base, "rank" | "capture">): number {
   const level = Math.min(4, Math.max(1, base.rank));
   const width = CAPTURE_ZONE_BY_RANK[level - 1] + CAPTURE_ZONE_STEP * (base.capture?.attempts ?? 0);
@@ -243,11 +244,20 @@ export function isStopInZone(zone: { start: number; width: number }, stop: numbe
   return stop >= zone.start && stop <= zone.start + zone.width;
 }
 
+/** The bonus strip: CAPTURE_BONUS_WIDTH at one (seeded) edge inside the green zone. None in the tutorial. */
+export function captureBonusZone(state: Pick<GameState, "seed" | "turn" | "tutorial">, base: Pick<Base, "id" | "rank" | "capture">): { start: number; width: number } | null {
+  if (state.tutorial) return null;
+  const zone = captureZone(state, base);
+  const atEnd = hash(`${state.seed}:capture-bonus:${base.id}:${state.turn}:${base.capture?.attempts ?? 0}`) % 2 === 1;
+  const start = atEnd ? Math.round((zone.start + zone.width - CAPTURE_BONUS_WIDTH) * 1000) / 1000 : zone.start;
+  return { start, width: CAPTURE_BONUS_WIDTH };
+}
+
 /**
  * The AI does not play the minigame: its chance is how often a typical player hits a zone this wide
- * (timing error ~12% of the scale). A table with linear interpolation keeps it deterministic in every browser.
+ * (timing error ~15% of the scale at the 1.1 s pass). A table with linear interpolation keeps it deterministic in every browser.
  */
-const CAPTURE_CHANCE_POINTS: Array<[number, number]> = [[0, 0], [0.16, 0.49], [0.22, 0.63], [0.3, 0.78], [0.4, 0.9], [0.48, 0.95], [0.56, 0.97], [1, 0.97]];
+const CAPTURE_CHANCE_POINTS: Array<[number, number]> = [[0, 0], [0.2, 0.49], [0.28, 0.63], [0.38, 0.78], [0.51, 0.9], [0.61, 0.95], [0.71, 0.97], [1, 0.97]];
 
 export function captureChance(width: number): number {
   const w = Math.min(1, Math.max(0, width));
@@ -264,6 +274,13 @@ export function captureChance(width: number): number {
 /** The seeded outcome of an attempt without a player's stop (AI, simulator, scripted replays). */
 export function captureRoll(state: Pick<GameState, "seed" | "turn">, base: Pick<Base, "id" | "rank" | "capture">): boolean {
   return seededRandom(`${state.seed}:capture:${base.id}:${state.turn}:${base.capture?.attempts ?? 0}`)() < captureChance(captureZoneWidth(base));
+}
+
+/** After a successful roll: did the stop land in the bonus strip? The share of hits a typical player puts in it. */
+export function captureBonusRoll(state: Pick<GameState, "seed" | "turn" | "tutorial">, base: Pick<Base, "id" | "rank" | "capture">): boolean {
+  if (state.tutorial) return false;
+  const share = captureChance(CAPTURE_BONUS_WIDTH) / Math.max(0.01, captureChance(captureZoneWidth(base)));
+  return seededRandom(`${state.seed}:capture-bonus-roll:${base.id}:${state.turn}:${base.capture?.attempts ?? 0}`)() < share;
 }
 
 const CAPTURE_EXTREMES: Record<Faction, Array<{ low: Localized; high: Localized }>> = {

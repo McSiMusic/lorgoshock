@@ -7,7 +7,7 @@ import { COMBAT_DURATION, RESOURCE_DURATION, TRANSFORMATION_DURATION } from "../
 import { LEGACY_SAVE_KEYS, SAVE_KEY, savedGameSchema } from "../game/save";
 import { SCENARIOS, createScenario, type ScenarioId } from "../game/scenarios";
 import { TECHNOLOGIES } from "../game/technologies";
-import { captureExtremes, captureZone, canStrikeAt, strikeArea, strikePreview, strikeTargets, attackRange, bridgeAxis, cableCut, cablesAt, canAttack, canThrowAt, orderBlocker, roversNear, sabotagedCityAt, throwTargets, isDeliveryUnlocked, canHarvest, canInfect, canMoveTo, canPromote, canReboot, canSecurityCheck, cityCapacity, cityIncome, cityOccupancy, effectiveAttack, hasUnitAction, healingAmount, hireCost, incomeCut, isExplored, isUnitUnlocked, isUnitVisibleTo, nearestVirusDistance, nextGrade, securityLevel, virusWarning, xpToPromote, progressToNextRank, resourceCity as findResourceCity, resourceCost, resourceProgress } from "../game/rules";
+import { captureBonusZone, captureExtremes, captureZone, canStrikeAt, strikeArea, strikePreview, strikeTargets, attackRange, bridgeAxis, cableCut, cablesAt, canAttack, canThrowAt, orderBlocker, roversNear, sabotagedCityAt, throwTargets, isDeliveryUnlocked, canHarvest, canInfect, canMoveTo, canPromote, canReboot, canSecurityCheck, cityCapacity, cityIncome, cityOccupancy, effectiveAttack, hasUnitAction, healingAmount, hireCost, incomeCut, isExplored, isUnitUnlocked, isUnitVisibleTo, nearestVirusDistance, nextGrade, securityLevel, virusWarning, xpToPromote, progressToNextRank, resourceCity as findResourceCity, resourceCost, resourceProgress } from "../game/rules";
 import { unitPortraitPath } from "../game/unitArt";
 import { makeStore, resetState, setError, syncState, type AppDispatch, type RootState } from "../state/store";
 import MapView from "./MapView";
@@ -134,8 +134,8 @@ const TEXT: Record<Language, Record<string, string>> = {
     strikeTargets: "In the zone: {list}.",
     socialTitle: "Social networks",
     captureTitle: "Sell yourself",
-    captureText: "A takeover is now a quick test: stop the pointer in the green zone. Miss, and you hear \"We'll call you back\": the unit stays, the action is spent, and next turn the zone is wider. Bigger companies have narrower zones.",
-    captureRobotText: "A layoff is now a quick test: stop the pointer in the green zone. Too few cut and the shareholders frown; too many and the lawyers call. A miss spends the action; next turn the zone is wider. Bigger companies have narrower zones.",
+    captureText: "A takeover is now a quick test: stop the pointer in the green zone. Miss, and you hear \"We'll call you back\": the unit stays, the action is spent, and next turn the zone is wider. Bigger companies have narrower zones. Stop on the thin gold strip at the zone's edge for +2 tokens.",
+    captureRobotText: "A layoff is now a quick test: stop the pointer in the green zone. Too few cut and the shareholders frown; too many and the lawyers call. A miss spends the action; next turn the zone is wider. Bigger companies have narrower zones. The thin gold strip at the zone's edge pays a +2 token bonus.",
     socialText: "Robots have a support chatbot and a framework of the week. The chatbot stuns a unit within 2 tiles: it skips its next turn (then can't be stunned for a turn). The framework hits a 3×3 area up to 3 tiles away and knocks 1 XP off everyone hit. Both are fragile: 6 HP.",
     socialRobotText: "Your chatbot stuns an enemy within 2 tiles — no damage, it just skips a turn. Your framework strikes any tile within 3, fog included: full damage in the centre, less around it, and −1 XP to every enemy hit. Keep both out of melee: 6 HP.",
   },
@@ -226,8 +226,8 @@ const TEXT: Record<Language, Record<string, string>> = {
     strikeTargets: "В зоне: {list}.",
     socialTitle: "Соцсети",
     captureTitle: "Продай себя",
-    captureText: "Захват — это теперь короткий тест: останови указатель в зелёной зоне. Промах — «Мы вам перезвоним»: юнит остаётся, действие потрачено, а в следующий ход зона шире. Чем крупнее компания, тем уже зона.",
-    captureRobotText: "Сокращение — это теперь короткий тест: останови указатель в зелёной зоне. Сократил мало — акционеры хмурятся, слишком много — звонят юристы. Промах тратит действие, в следующий ход зона шире. Чем крупнее компания, тем уже зона.",
+    captureText: "Захват — это теперь короткий тест: останови указатель в зелёной зоне. Промах — «Мы вам перезвоним»: юнит остаётся, действие потрачено, а в следующий ход зона шире. Чем крупнее компания, тем уже зона. Тонкая золотая полоска у края зоны — ещё +2 токена.",
+    captureRobotText: "Сокращение — это теперь короткий тест: останови указатель в зелёной зоне. Сократил мало — акционеры хмурятся, слишком много — звонят юристы. Промах тратит действие, в следующий ход зона шире. Чем крупнее компания, тем уже зона. Тонкая золотая полоска у края зоны — бонус +2 токена.",
     socialText: "У Роботов есть чат-бот поддержки и фреймворк недели. Чат-бот оглушает юнита в радиусе 2: тот пропускает следующий ход (а потом ход его нельзя оглушить). Фреймворк бьёт по зоне 3×3 на дистанции до 3 и снимает 1 опыт с каждого задетого. Оба хрупкие: 6 HP.",
     socialRobotText: "Ваш чат-бот оглушает врага в радиусе 2 — без урона, тот просто пропускает ход. Фреймворк бьёт в любую клетку в радиусе 3, даже в туман: в центре полный урон, вокруг меньше, и −1 опыт каждому задетому врагу. Держите обоих подальше от ближнего боя: 6 HP.",
   },
@@ -608,7 +608,7 @@ function GameApp() {
     if (!game || !base?.capture || !unit || replayingRef.current) return;
     setCaptureGame({
       baseId, unitId, cityName: base.name, faction: unit.faction, attempt: (base.capture.attempts ?? 0) + 1,
-      zone: captureZone(game, base), extremes: captureExtremes(game, base, unit.faction),
+      zone: captureZone(game, base), bonus: captureBonusZone(game, base), extremes: captureExtremes(game, base, unit.faction),
     });
   };
   const closeCapture = useCallback(() => setCaptureGame(null), []);

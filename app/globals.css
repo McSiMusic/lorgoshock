@@ -1318,6 +1318,7 @@ html:has(.rules-page), body:has(.rules-page) {
   background: linear-gradient(90deg, #7a3048 0%, #3a3350 30%, #3a3350 70%, #7a3048 100%);
 }
 .capture-zone { position: absolute; top: 0; bottom: 0; background: #59edb1b8; box-shadow: inset 0 0 0 2px #b9ffe0; }
+.capture-bonus { position: absolute; top: 0; bottom: 0; background: #ffd34d; box-shadow: inset 0 0 0 2px #fff3b0, 0 0 8px #ffd34d; }
 .capture-pointer {
   position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px;
   background: #fff; box-shadow: 0 0 10px #fff, 0 0 2px #000;
