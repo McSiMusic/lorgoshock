@@ -148,7 +148,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "framework",
     title: { ru: "Фреймворк против группы (за Роботов)", en: "Framework vs a group (as Robots)" },
-    hint: { ru: "Выбери Фреймворк, нажми «Удар» и выбери клетку в центре группы Лоргошек: превью урона, потом удар.", en: "Select the Framework, press Strike and pick the tile in the middle of the Lorgoshki group: damage preview, then the hit." },
+    hint: { ru: "Выбери Фреймворк, нажми «Удар» и выбери клетку в центре группы Лоргошков: превью урона, потом удар.", en: "Select the Framework, press Strike and pick the tile in the middle of the Lorgoshki group: damage preview, then the hit." },
     create: () => board("framework", "robots", OPEN, [{ at: { x: 6, y: 1 }, owner: "robots", rank: 2 }, { at: { x: 1, y: 6 }, owner: "lorgoshki", rank: 2 }], [
       { id: "p1", faction: "robots", kind: "framework", at: { x: 5, y: 2 }, home: 0 },
       { id: "e1", faction: "lorgoshki", kind: "junior", at: { x: 3, y: 3 }, home: 1 },
