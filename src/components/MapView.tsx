@@ -26,6 +26,10 @@ export type MapOverlay = {
 const COURIER_DURATION = 1500;
 type ActiveCourier = { event: CourierEvent; started: number };
 const PULSE_DURATION = 1800;
+/** A framework shot flies as long as a combat projectile (it lands at 60% of a combat), then its wave rolls. */
+const STRIKE_FLIGHT = COMBAT_DURATION * 0.6;
+const SHOCK_DURATION = 1300;
+const pulseDuration = (event: PulseEvent) => (event.kind === "strike" ? STRIKE_FLIGHT + 1100 : event.kind === "shock" ? SHOCK_DURATION : PULSE_DURATION);
 type ActivePulse = { event: PulseEvent; started: number };
 const HEAL_DURATION = 1200;
 /** A unit got health back (Heal, resting, a med kit): hearts over a Lorgosh, a spinning screwdriver over a robot. */
@@ -569,7 +573,8 @@ function drawUnit(
   }
 }
 
-type ActiveCombat = { event: CombatEvent; started: number };
+/** `group`: the events played together — a framework strike hits every unit in its zone at once. */
+type ActiveCombat = { event: CombatEvent; started: number; group: CombatEvent[] };
 type ActiveResource = { event: ResourceEvent; started: number };
 type ActiveIncome = { event: IncomeEvent; started: number; arrived: number };
 type Transformation = { started: number; previous: Base };
@@ -663,7 +668,7 @@ function drawCombat(
       root.addChild(latte);
     }
     const attackerPosition = event.advance ? advancePosition(attacker, defender, progress) : attacker;
-    drawUnit(root, grid, attacker, game, art, false, attackerPosition, true);
+    if (event.item !== "framework") drawUnit(root, grid, attacker, game, art, false, attackerPosition, true);
     const point = tileCenter(grid, defender.x, defender.y);
     if (defender.faction === "robots") {
       if (progress < 0.25) drawUnit(root, grid, defender, game, art, false, defender, true);
@@ -707,20 +712,20 @@ function drawCombat(
     y: attacker.y + (defender.y - attacker.y) * lunge,
   };
   drawUnit(root, grid, defender, game, art, false, defender, true);
-  drawUnit(root, grid, attacker, game, art, false, attackerPosition, true);
+  // A framework stays where it is (drawn with the other units): its shot and wave are a pulse.
+  if (event.item !== "framework") drawUnit(root, grid, attacker, game, art, false, attackerPosition, true);
   const from = unitPlacement(grid, game, attacker, attackerPosition);
   const to = unitPlacement(grid, game, defender);
   const iconSize = Math.max(5, grid.tileWidth * 0.3);
-  if ((attacker.faction === "robots" || !melee) && progress < 0.68) {
+  if ((attacker.faction === "robots" || !melee) && event.item !== "framework" && progress < 0.68) {
     const travel = Math.min(1, progress / 0.6);
     const x = from.x + (to.x - from.x) * travel;
     const y = from.y + (to.y - from.y) * travel - grid.tileHeight * 0.85 - Math.sin(travel * Math.PI) * grid.tileHeight;
-    if (event.item === "stun" || event.item === "framework") {
-      // A support call or a fresh framework release flies to the target.
-      const shot = new Sprite(event.item === "stun" ? art.iconStunned : art.frameworkStrike);
+    if (event.item === "stun") {
+      // A support call flies to the target.
+      const shot = new Sprite(art.iconStunned);
       shot.anchor.set(0.5);
       shot.position.set(x, y);
-      shot.rotation = event.item === "framework" ? travel * Math.PI * 2 : 0;
       fitSprite(shot, iconSize * 2, iconSize * 2);
       root.addChild(shot);
     } else if (attacker.faction === "lorgoshki") {
@@ -775,11 +780,6 @@ function drawCombat(
       const pop = Math.min(1, (progress - impact) / 0.15);
       const badge = addWorldSprite(root, art.iconStunned, to.x, to.y - grid.tileHeight * 2.3, iconSize * 2.4 * pop, iconSize * 2.4 * pop);
       badge.alpha = fade;
-    } else if (event.item === "framework") {
-      // Release flash around the target.
-      const ring = (progress - impact) / (1 - impact);
-      effects.circle(to.x, to.y - grid.tileHeight * 0.6, grid.tileWidth * (0.3 + ring * 0.7))
-        .stroke({ color: 0xd23cff, width: Math.max(2, iconSize * 0.3), alpha: 1 - ring });
     } else {
       const x = to.x + iconSize;
       const y = to.y - grid.tileHeight * 2.4 - (progress - impact) * iconSize;
@@ -805,7 +805,7 @@ function drawLatest(
   zoom = 1.35,
   animatedPositions: Map<string, { x: number; y: number }> = new Map(),
   pan = { x: 0, y: 0 },
-  combat?: { event: CombatEvent; progress: number },
+  combat?: { event: CombatEvent; progress: number; group: CombatEvent[] },
   selectedCityId: string | null = null,
   language: Props["language"] = "en",
   transformations: Map<string, Transformation> = new Map(),
@@ -820,6 +820,10 @@ function drawLatest(
   pulses: ActivePulse[] = [],
   heals: ActiveHeal[] = [],
 ): void {
+  const combatGroup = combat?.group ?? [];
+  /** Units drawn by the combat animation instead of the usual pass (a framework itself stays in place). */
+  const fighting = new Set(combatGroup.flatMap((event) => (event.item === "framework" ? [event.defender.id] : [event.attacker.id, event.defender.id])));
+  const struck = new Set(combatGroup.map((event) => event.defender.id));
   root.removeChildren().forEach((child) => child.destroy({ children: true }));
   floatingIcons.length = 0;
   world.pivot.set(app.screen.width / 2, app.screen.height / 2);
@@ -850,7 +854,7 @@ function drawLatest(
   const playerUnit = game.units.find((unit) => unit.id === selectedUnitId && unit.faction === game.playerFaction);
   if (selected) {
     // While aiming a throw, only the throw targets are lit.
-    const canMove = !city && playerUnit && !playerUnit.moved && !playerUnit.attacked && !overlay.throwTargets?.length && !overlay.strikeRange?.length;
+    const canMove = !city && playerUnit && !playerUnit.moved && !playerUnit.attacked && !overlay.throwTargets?.length;
     if (canMove) {
       for (const tile of game.tiles) {
         if (!canMoveTo(game, playerUnit, tile)) continue;
@@ -897,7 +901,8 @@ function drawLatest(
     const reach = new Graphics();
     for (const cell of overlay.strikeRange) {
       const { x, y } = tileCenter(grid, cell.x, cell.y);
-      polygon(reach, diamond(x, y, grid.tileWidth * 0.86, grid.tileHeight * 0.86), 0xb06cff, 0.16);
+      polygon(reach, diamond(x, y, grid.tileWidth * 0.86, grid.tileHeight * 0.86), 0xff3b30, 0.34);
+      reach.poly(diamond(x, y, grid.tileWidth * 0.86, grid.tileHeight * 0.86)).stroke({ color: 0xff8a7a, width: 1.2 / zoom, alpha: 0.8 });
     }
     root.addChild(reach);
   }
@@ -912,7 +917,9 @@ function drawLatest(
     root.addChild(zone);
   }
 
-  for (const base of game.bases) {
+  // Back to front: a building nearer the camera (larger x + y) covers the ones behind it.
+  const basesByDepth = [...game.bases].sort((a, b) => a.x + a.y - b.x - b.y || a.x - b.x);
+  for (const base of basesByDepth) {
     const transformation = transformations.get(base.id);
     const frame = transformation ? transformationFrame(performance.now() - transformation.started) : undefined;
     if (revealMap || game.tiles[base.y * game.size + base.x]?.explored || base.owner === game.playerFaction) {
@@ -929,7 +936,7 @@ function drawLatest(
   }
   for (const unit of game.units) {
     if (unit.id === selectedUnitId) continue;
-    if (combat && (unit.id === combat.event.attacker.id || unit.id === combat.event.defender.id)) continue;
+    if (fighting.has(unit.id)) continue;
     const attackable = Boolean(playerUnit && canAttack(game, playerUnit, unit));
     drawUnit(root, grid, unit, game, art, attackable, animatedPositions.get(unit.id), revealMap);
     if (attackable && playerUnit?.kind === "chatbot") {
@@ -1004,7 +1011,7 @@ function drawLatest(
   // Chatbot stun: a badge over every stunned unit the player can see.
   for (const unit of game.units) {
     if (unit.stun !== "stunned" || (!revealMap && !isUnitVisibleTo(game, game.playerFaction, unit))) continue;
-    if (combat && unit.id === combat.event.defender.id) continue;
+    if (struck.has(unit.id)) continue;
     const { x, y, size, tileHeight } = unitPlacement(grid, game, unit, animatedPositions.get(unit.id));
     const iconSize = Math.max(10, size * 0.45);
     const iconY = y - tileHeight * 0.95;
@@ -1040,8 +1047,8 @@ function drawLatest(
       root.addChild(label);
     }
   }
-  const selectedInCombat = combat && (selectedUnitId === combat.event.attacker.id || selectedUnitId === combat.event.defender.id);
-  if (combat && !selectedInCombat) drawCombat(root, grid, game, art, combat.event, combat.progress);
+  const selectedInCombat = Boolean(selectedUnitId && fighting.has(selectedUnitId));
+  if (combat && !selectedInCombat) for (const event of combat.group) drawCombat(root, grid, game, art, event, combat.progress);
   for (const base of game.bases) drawCaptureBadge(root, grid, game, base, art, revealMap, floatingIcons, zoom);
   for (const base of game.bases) {
     if (!base.owner || (!revealMap && !game.tiles[base.y * game.size + base.x]?.explored && base.owner !== game.playerFaction)) continue;
@@ -1067,10 +1074,10 @@ function drawLatest(
     }
     root.addChild(bar);
   }
-  if (playerUnit && (!combat || (playerUnit.id !== combat.event.attacker.id && playerUnit.id !== combat.event.defender.id))) {
+  if (playerUnit && !fighting.has(playerUnit.id)) {
     drawUnit(root, grid, playerUnit, game, art, false, animatedPositions.get(playerUnit.id), revealMap);
   }
-  if (combat && selectedInCombat) drawCombat(root, grid, game, art, combat.event, combat.progress);
+  if (combat && selectedInCombat) for (const event of combat.group) drawCombat(root, grid, game, art, event, combat.progress);
   for (const [index, started] of fogReveals) {
     const elapsed = performance.now() - started;
     if (elapsed >= FOG_REVEAL_DURATION) {
@@ -1087,7 +1094,7 @@ function drawLatest(
   for (const resource of activeResources) drawResourceEffect(root, grid, game, art, resource, performance.now(), zoom);
   for (const income of activeIncome) drawIncomeEffect(root, grid, income, wallet, performance.now(), zoom);
   for (const courier of couriers) drawCourier(root, grid, game, art, courier, performance.now());
-  for (const pulse of pulses) drawPulse(root, grid, game, pulse, performance.now(), zoom);
+  for (const pulse of pulses) drawPulse(root, grid, game, art, pulse, performance.now(), zoom);
   for (const heal of heals) drawHeal(root, grid, game, art, heal, performance.now(), zoom, revealMap);
   if (overlay.tutorialTile) drawTutorialPointer(root, grid, overlay.tutorialTile, floatingIcons, zoom);
 }
@@ -1165,43 +1172,104 @@ function drawHeal(root: Container, grid: ReturnType<typeof createIsometricGrid>,
  * Scan wave: a diamond ring sweeping out from the auditor to the audit radius, the tiles it passes lit for a moment;
  * every exposed virus flashes with a red ring once the wave reaches it. A spotted virus gets a short red ping.
  */
-function drawPulse(root: Container, grid: ReturnType<typeof createIsometricGrid>, game: GameState, pulse: ActivePulse, now: number, zoom: number): void {
-  const t = Math.min(1, (now - pulse.started) / PULSE_DURATION);
-  const { x: cx, y: cy, radius, kind, found } = pulse.event;
-  const color = kind === "security" ? 0x7df9ff : 0xff5a4a;
+function drawPulse(root: Container, grid: ReturnType<typeof createIsometricGrid>, game: GameState, art: GameArt, pulse: ActivePulse, now: number, zoom: number): void {
+  const { x: cx, y: cy, radius, kind, found, from } = pulse.event;
+  const elapsed = now - pulse.started;
+  if (kind === "shock") {
+    drawShock(root, grid, art, pulse.event, Math.min(1, elapsed / SHOCK_DURATION), zoom);
+    return;
+  }
+  // A framework strike: first the shot flies to the chosen tile (as long as a combat's projectile), then the wave.
+  const flight = kind === "strike" && from ? STRIKE_FLIGHT : 0;
+  const center = tileCenter(grid, cx, cy);
+  if (flight && elapsed < flight) {
+    const travel = elapsed / flight;
+    const start = tileCenter(grid, from!.x, from!.y);
+    const shot = new Sprite(art.frameworkStrike);
+    shot.anchor.set(0.5);
+    shot.position.set(start.x + (center.x - start.x) * travel,
+      start.y + (center.y - start.y) * travel - grid.tileHeight * 0.85 * (1 - travel) - Math.sin(travel * Math.PI) * grid.tileHeight * 1.4);
+    shot.rotation = travel * Math.PI * 2;
+    fitSprite(shot, grid.tileWidth * 0.6, grid.tileWidth * 0.6);
+    root.addChild(shot);
+    return;
+  }
+  const t = Math.min(1, (elapsed - flight) / (pulseDuration(pulse.event) - flight));
+  const color = kind === "security" ? 0x7df9ff : kind === "strike" ? 0xd23cff : 0xff5a4a;
   const sweep = Math.min(1, t / 0.7);
-  const reach = (1 - (1 - sweep) ** 2) * (radius + 0.5);
+  // The wave is a circle on the ground (an ellipse 2:1 on screen) that grows until it has passed every tile of the zone.
+  // Just past the farthest tile centre of the zone (its corners), not the corners of the corner tiles.
+  const maxReach = Math.max(radius + 0.5, radius * Math.SQRT2 + 0.05);
+  const reach = (1 - (1 - sweep) ** 2) * maxReach;
   const fade = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;
   const wave = new Graphics();
-  // Tiles inside the wave glow, brightest at the front.
   for (let dy = -radius; dy <= radius; dy++) {
     for (let dx = -radius; dx <= radius; dx++) {
       const tx = cx + dx, ty = cy + dy;
       if (tx < 0 || ty < 0 || tx >= game.size || ty >= game.size) continue;
-      const distance = Math.max(Math.abs(dx), Math.abs(dy));
+      const distance = Math.hypot(dx, dy);
       if (distance > reach) continue;
       const front = Math.max(0, 1 - Math.abs(reach - distance - 0.5));
       const { x, y } = tileCenter(grid, tx, ty);
       polygon(wave, diamond(x, y, grid.tileWidth * 0.92, grid.tileHeight * 0.92), color, (0.12 + front * 0.3) * fade);
     }
   }
-  // The ring itself: a square in grid space is a diamond on the isometric map.
-  const corner = (gx: number, gy: number) => tileCenter(grid, cx + gx, cy + gy);
-  const r = reach;
-  const top = corner(-r, -r), right = corner(r, -r), bottom = corner(r, r), left = corner(-r, r);
-  wave.poly([top.x, top.y - grid.tileHeight / 2, right.x + grid.tileWidth / 2, right.y, bottom.x, bottom.y + grid.tileHeight / 2, left.x - grid.tileWidth / 2, left.y])
-    .stroke({ color, width: 3 / zoom, alpha: 0.95 * fade });
+  const rx = reach * Math.SQRT2 * grid.tileWidth, ry = reach * Math.SQRT2 * grid.tileHeight;
+  if (reach > 0) {
+    wave.ellipse(center.x, center.y, rx, ry).stroke({ color, width: 3 / zoom, alpha: 0.95 * fade });
+    if (kind === "strike") wave.ellipse(center.x, center.y, rx * 0.8, ry * 0.8).stroke({ color: 0xf0c8ff, width: 1.5 / zoom, alpha: 0.7 * fade });
+  }
   root.addChild(wave);
+  if (kind === "strike") return; // hit units react through their combat events
   for (const id of found) {
     const unit = game.units.find((entry) => entry.id === id);
     if (!unit) continue;
-    const distance = Math.max(Math.abs(unit.x - cx), Math.abs(unit.y - cy));
-    if (distance > reach) continue;
+    if (Math.hypot(unit.x - cx, unit.y - cy) > reach) continue;
     const { x, y } = tileCenter(grid, unit.x, unit.y);
     const flash = new Graphics();
     const grow = 1 + Math.sin(now / 90) * 0.12;
     flash.ellipse(x, y, grid.tileWidth * 0.45 * grow, grid.tileHeight * 0.45 * grow).stroke({ color: 0xff3b30, width: 3.5 / zoom, alpha: fade });
     root.addChild(flash);
+  }
+}
+
+/** Short circuit on an infected cable: a bolt strikes the unit, sparks fly, the HP loss floats up. */
+function drawShock(root: Container, grid: ReturnType<typeof createIsometricGrid>, art: GameArt, event: PulseEvent, t: number, zoom: number): void {
+  const { x, y } = tileCenter(grid, event.x, event.y);
+  const fade = t < 0.75 ? 1 : 1 - (t - 0.75) / 0.25;
+  const bolt = new Graphics();
+  // Two flickers of a zigzag bolt from above onto the unit.
+  if (t < 0.18 || (t > 0.26 && t < 0.4)) {
+    const top = y - grid.tileHeight * 4.2, bottom = y - grid.tileHeight * 0.6;
+    const points: number[] = [];
+    for (let i = 0; i <= 6; i++) {
+      const k = i / 6;
+      const wiggle = i === 0 || i === 6 ? 0 : (i % 2 ? 1 : -1) * grid.tileWidth * 0.18;
+      points.push(x + wiggle, top + (bottom - top) * k);
+    }
+    bolt.poly(points, false).stroke({ color: 0xfff27a, width: 6 / zoom, alpha: 0.5 });
+    bolt.poly(points, false).stroke({ color: 0xffffff, width: 2.5 / zoom, alpha: 1 });
+  }
+  // The infected cable under the unit flashes.
+  polygon(bolt, diamond(x, y, grid.tileWidth * 0.9, grid.tileHeight * 0.9), 0xfff27a, 0.35 * fade * (0.6 + 0.4 * Math.sin(t * 40)));
+  root.addChild(bolt);
+  for (let i = 0; i < 8; i++) {
+    const angle = i * Math.PI / 4 + event.id;
+    const spread = Math.min(1, t * 2.2);
+    const spark = new Sprite(art.electricSpark);
+    spark.anchor.set(0.5);
+    spark.position.set(x + Math.cos(angle) * grid.tileWidth * 0.6 * spread, y - grid.tileHeight * 1.2 + Math.sin(angle) * grid.tileHeight * 1.1 * spread);
+    spark.rotation = angle;
+    spark.alpha = (1 - spread * 0.6) * fade;
+    fitSprite(spark, grid.tileWidth * 0.32, grid.tileHeight * 0.6);
+    root.addChild(spark);
+  }
+  if (event.amount) {
+    const label = new Text({ text: `−${event.amount}`, style: { fontFamily: "Arial", fontWeight: "900", fontSize: Math.max(14 / zoom, grid.tileWidth * 0.42), fill: 0xff5a4a, stroke: { color: 0x1a0d08, width: 4 / zoom } } });
+    label.anchor.set(0.5, 1);
+    label.position.set(x + grid.tileWidth * 0.35, y - grid.tileHeight * (1.9 + t * 0.6));
+    label.alpha = fade;
+    root.addChild(label);
   }
 }
 
@@ -1867,7 +1935,7 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
       }
       activeIncomeRef.current = activeIncomeRef.current.filter((entry) => now - entry.started < INCOME_DURATION);
       activeCouriersRef.current = activeCouriersRef.current.filter((entry) => now - entry.started < COURIER_DURATION);
-      activePulsesRef.current = activePulsesRef.current.filter((entry) => now - entry.started < PULSE_DURATION);
+      activePulsesRef.current = activePulsesRef.current.filter((entry) => now - entry.started < pulseDuration(entry.event));
       activeHealsRef.current = activeHealsRef.current.filter((entry) => now - entry.started < HEAL_DURATION);
       if (now - lastDraw < 33) return;
       lastDraw = now;
@@ -1878,10 +1946,15 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
         if (now - started >= FOG_REVEAL_DURATION) fogRevealsRef.current.delete(index);
       }
       if (!activeCombatRef.current && combatQueueRef.current.length) {
-        activeCombatRef.current = { event: combatQueueRef.current.shift()!, started: now };
+        const queue = combatQueueRef.current;
+        const event = queue.shift()!;
+        const group = [event];
+        // One framework release: every unit in the zone reacts at once (the shot and the wave are its pulse).
+        if (event.item === "framework") while (queue[0]?.item === "framework" && queue[0].attacker.id === event.attacker.id) group.push(queue.shift()!);
+        activeCombatRef.current = { event, started: now, group };
       }
       const activeCombat = activeCombatRef.current;
-      const combat = activeCombat ? { event: activeCombat.event, progress: Math.min(1, (now - activeCombat.started) / COMBAT_DURATION) } : undefined;
+      const combat = activeCombat ? { event: activeCombat.event, progress: Math.min(1, (now - activeCombat.started) / COMBAT_DURATION), group: activeCombat.group } : undefined;
       const positions = new Map<string, { x: number; y: number }>();
       for (const [id, animation] of animationsRef.current) {
         const progress = Math.max(0, Math.min(1, (now - animation.started) / (animation.duration ?? 220)));

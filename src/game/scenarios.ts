@@ -13,7 +13,7 @@ import { claimCityTerritory } from "./territory";
 type Point = { x: number; y: number };
 type Localized = { ru: string; en: string };
 
-export type ScenarioId = "reveal" | "spotted" | "rover" | "fog" | "heal" | "capture" | "buildings" | "framework";
+export type ScenarioId = "reveal" | "spotted" | "rover" | "fog" | "heal" | "capture" | "buildings" | "framework" | "cable";
 
 export type Scenario = { id: ScenarioId; title: Localized; hint: Localized; create: () => GameState };
 
@@ -78,8 +78,8 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "spotted",
     title: { ru: "Наткнуться на вирус", en: "Bump into a virus" },
-    hint: { ru: "Сходи Джуниором на единственную свободную соседнюю клетку: там прячется вирус — красный импульс и тревога.", en: "Move the Junior to the only free neighbouring tile: a virus hides there — a red ping and the alarm." },
-    create: () => board("spotted", "lorgoshki", ["........", "........", "........", "mm......", ".m......", "mm......", "........", "........"], HOMES, [
+    hint: { ru: "Джуниор окружён водой — сходи на единственную подсвеченную клетку. Там прячется вирус: красный импульс и тревога.", en: "Water surrounds the Junior: step onto the only highlighted tile. A virus hides there: a red ping and the alarm." },
+    create: () => board("spotted", "lorgoshki", ["........", "........", "........", "ww......", "........", "ww......", "........", "........"], HOMES, [
       { id: "p1", faction: "lorgoshki", kind: "junior", at: { x: 0, y: 4 }, home: 0 },
       { id: "v1", faction: "robots", kind: "virus", at: { x: 1, y: 4 }, home: 1 },
       { id: "e1", faction: "robots", kind: "workerBot", at: { x: 6, y: 2 }, home: 1 },
@@ -99,11 +99,11 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "fog",
     title: { ru: "Враги в тумане", en: "Enemies in the fog" },
-    hint: { ru: "Заверши ход и смотри: роботы плавно выходят из тумана к раненому Джуниору, а не появляются рывком.", en: "End the turn and watch: robots roll out of the fog towards the wounded Junior instead of popping up." },
+    hint: { ru: "Заверши ход и смотри: два робота плавно выкатываются из тумана к Сеньору, а не появляются рывком.", en: "End the turn and watch: two robots roll out of the fog towards the Senior instead of popping up." },
     create: () => board("fog", "lorgoshki", OPEN, HOMES, [
-      { id: "p1", faction: "lorgoshki", kind: "junior", at: { x: 2, y: 4 }, home: 0, extra: { hp: 3 } },
-      { id: "e1", faction: "robots", kind: "workerBot", at: { x: 5, y: 3 }, home: 1 },
-      { id: "e2", faction: "robots", kind: "workerBotV2", at: { x: 5, y: 5 }, home: 1 },
+      { id: "p1", faction: "lorgoshki", kind: "senior", at: { x: 2, y: 4 }, home: 0 },
+      { id: "e1", faction: "robots", kind: "workerBot", at: { x: 4, y: 3 }, home: 1 },
+      { id: "e2", faction: "robots", kind: "workerBotV2", at: { x: 4, y: 5 }, home: 1 },
     ]),
   },
   {
@@ -148,13 +148,27 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "framework",
     title: { ru: "Фреймворк против группы (за Роботов)", en: "Framework vs a group (as Robots)" },
-    hint: { ru: "Выбери Фреймворк, нажми «Удар» и выбери клетку в центре группы Лоргошков: превью урона, потом удар.", en: "Select the Framework, press Strike and pick the tile in the middle of the Lorgoshki group: damage preview, then the hit." },
+    hint: { ru: "Выбери Фреймворк — зона удара сразу красная. Нажми на клетку в центре группы Лоргошков (превью урона), потом ещё раз: снаряд и волна.", en: "Select the Framework: its reach turns red right away. Tap the tile in the middle of the Lorgoshki group (damage preview), then again: one shot and a wave." },
     create: () => board("framework", "robots", OPEN, [{ at: { x: 6, y: 1 }, owner: "robots", rank: 2 }, { at: { x: 1, y: 6 }, owner: "lorgoshki", rank: 2 }], [
       { id: "p1", faction: "robots", kind: "framework", at: { x: 5, y: 2 }, home: 0 },
       { id: "e1", faction: "lorgoshki", kind: "junior", at: { x: 3, y: 3 }, home: 1 },
       { id: "e2", faction: "lorgoshki", kind: "middle", at: { x: 2, y: 3 }, home: 1 },
       { id: "e3", faction: "lorgoshki", kind: "junior", at: { x: 3, y: 4 }, home: 1 },
     ], { robots: [0, 0, 2] }, true),
+  },
+  {
+    id: "cable",
+    title: { ru: "Заражённый кабель: короткое замыкание (за Роботов)", en: "Infected cable: short circuit (as Robots)" },
+    hint: { ru: "Двое Лоргошков застряли на созвоне с Чат-ботом прямо на своём кабеле. Выбери вирус и нажми «Заразить кабель»: всех на кабеле сразу ударит током (−2 HP). Заверши ход — они всё ещё на созвоне, и в начале твоего хода их ударит снова.", en: "Two Lorgoshki are stuck on a call with the Chatbot right on their cable. Select the virus and press Infect cable: everyone on the cable gets a shock right away (−2 HP). End the turn: they are still on the call, and at the start of your turn it zaps them again." },
+    create: () => {
+      const state = board("cable", "robots", OPEN, [{ at: { x: 6, y: 1 }, owner: "robots", rank: 2 }, { at: { x: 1, y: 6 }, owner: "lorgoshki", rank: 2 }, { at: { x: 1, y: 1 }, owner: "lorgoshki", rank: 1 }], [
+        { id: "p1", faction: "robots", kind: "virus", at: { x: 1, y: 3 }, home: 0 },
+        { id: "p2", faction: "robots", kind: "chatbot", at: { x: 3, y: 4 }, home: 0, extra: { moved: true, attacked: true } },
+        { id: "e1", faction: "lorgoshki", kind: "junior", at: { x: 1, y: 4 }, home: 1, extra: { stun: "stunned", moved: true, attacked: true } },
+        { id: "e2", faction: "lorgoshki", kind: "middle", at: { x: 1, y: 2 }, home: 1, extra: { stun: "stunned", moved: true, attacked: true } },
+      ], { robots: [0, 3, 2] }, true);
+      return state;
+    },
   },
 ];
 

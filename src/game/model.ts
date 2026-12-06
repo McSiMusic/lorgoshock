@@ -130,7 +130,14 @@ export type IncomeEvent = { id: number; x: number; y: number; amount: number };
  * A scan wave for the map (UI only): a security audit sweeping its radius ("security"),
  * or a hidden virus being spotted on its tile ("spotted"). `found` lists the units it exposed.
  */
-export type PulseEvent = { id: number; x: number; y: number; radius: number; kind: "security" | "spotted"; found: string[] };
+/**
+ * A flash on the map: a security audit's wave, bumping into a hidden virus, a framework strike (a shot from `from`
+ * lands on x/y, then the wave), or a short circuit on an infected cable (`amount` HP lost at the start of `turnOf`'s turn).
+ */
+export type PulseEvent = {
+  id: number; x: number; y: number; radius: number; kind: "security" | "spotted" | "strike" | "shock"; found: string[];
+  from?: { x: number; y: number }; amount?: number; turnOf?: Faction;
+};
 export type MovementEvent = { id: number; unitId: string; from: { x: number; y: number }; to: { x: number; y: number }; path: Array<{ x: number; y: number }> };
 export type BotAction = {
   position: { x: number; y: number };

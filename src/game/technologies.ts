@@ -53,7 +53,7 @@ export const TECHNOLOGIES: Record<Language, Record<Faction, [TechnologyBranch, T
       { name: "StarLinkedIn", levels: [
         { name: "Кабельный саботаж", detail: "Открывает найм вируса. Заражённый кабель урезает доход обеих связанных компаний на 50%. Have you tried turning it off and on again?" },
         { name: "Дальний доступ", detail: "Заражённый кабель урезает доход связанных компаний на 75%. VPN больше не спасает." },
-        { name: "Отключение инфраструктуры", detail: "В начале хода роботов юниты противника на клетках заражённых кабелей получают 2 урона. Короткое замыкание — тоже обратная связь." },
+        { name: "Отключение инфраструктуры", detail: "Юниты противника на клетках кабеля получают 2 урона в момент заражения и потом в начале каждого хода роботов, пока кабель заражён. Короткое замыкание — тоже обратная связь." },
       ] },
       { name: "Соцсети", levels: [
         { name: "Чат-бот поддержки", detail: "Открывает найм Чат-бота: вместо удара оглушает врага в радиусе 2, и тот пропускает ход. «Ваш звонок очень важен для нас. Оставайтесь на линии»." },
@@ -89,7 +89,7 @@ export const TECHNOLOGIES: Record<Language, Record<Faction, [TechnologyBranch, T
       { name: "StarLinkedIn", levels: [
         { name: "Cable sabotage", detail: "Unlocks hiring viruses. An infected cable cuts the income of both linked companies by 50%. Have you tried turning it off and on again?" },
         { name: "Remote access", detail: "An infected cable cuts the income of linked companies by 75%. The VPN won't save them." },
-        { name: "Infrastructure blackout", detail: "At the start of the robots' turn, rival units on infected cable tiles take 2 damage. A short circuit is feedback too." },
+        { name: "Infrastructure blackout", detail: "Rival units on the cable's tiles take 2 damage the moment it is infected, then at the start of every robots' turn while it stays infected. A short circuit is feedback too." },
       ] },
       { name: "Social networks", levels: [
         { name: "Support chatbot", detail: "Unlocks the Support chatbot: instead of hitting, it stuns an enemy within 2 tiles, who skips a turn. \"Your call is very important to us. Please stay on the line.\"" },

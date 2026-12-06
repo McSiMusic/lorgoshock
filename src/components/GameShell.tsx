@@ -128,8 +128,8 @@ const TEXT: Record<Language, Record<string, string>> = {
     recoveringLine: "Back on the line: can't be stunned again this turn.",
     chatbotHint: "Tap a highlighted enemy within 2 tiles: it skips its next turn. No damage, no counterattack.",
     chatbotNoTarget: "Nobody to call within 2 tiles (a stunned or just recovered unit doesn't pick up).", chatbotSpent: "The line is busy: the chatbot already called this turn.",
-    strike: "RELEASE FRAMEWORK", strikeHint: "3×3 zone up to 3 tiles away · centre up to −{c}, edge less · −1 XP each",
-    strikeAim: "Tap any tile within 3, fog included.", strikeSpent: "Already released this turn",
+    strikeHint: "3×3 zone: centre up to −{c}, edge less, −1 XP each.",
+    strikeAim: "Red tiles are in reach: tap one to aim, fog included.", strikeSpent: "Already released this turn",
     strikeConfirm: "Tap the same tile again to strike.", strikeFog: "Nobody visible in the zone — someone may be hiding in the fog.",
     strikeTargets: "In the zone: {list}.",
     socialTitle: "Social networks",
@@ -220,8 +220,8 @@ const TEXT: Record<Language, Record<string, string>> = {
     recoveringLine: "Снова на связи: в этот ход его не оглушить.",
     chatbotHint: "Нажми на подсвеченного врага в радиусе 2: он пропустит следующий ход. Без урона и без ответного удара.",
     chatbotNoTarget: "В радиусе 2 некому дозвониться (оглушённый или только пришедший в себя не берёт трубку).", chatbotSpent: "Линия занята: чат-бот уже звонил в этот ход.",
-    strike: "ВЫПУСТИТЬ ФРЕЙМВОРК", strikeHint: "Зона 3×3 до 3 клеток · центр до −{c}, край меньше · −1 опыт каждому",
-    strikeAim: "Нажми на любую клетку в радиусе 3, туман тоже можно.", strikeSpent: "Уже выпущен в этот ход",
+    strikeHint: "Зона 3×3: в центре до −{c}, по краю меньше, −1 опыт каждому.",
+    strikeAim: "Красные клетки — в зоне удара: нажми, чтобы прицелиться, туман тоже можно.", strikeSpent: "Уже выпущен в этот ход",
     strikeConfirm: "Нажми на ту же клетку ещё раз, чтобы ударить.", strikeFog: "В зоне никого не видно — в тумане может кто-то прятаться.",
     strikeTargets: "В зоне: {list}.",
     socialTitle: "Соцсети",
@@ -288,7 +288,6 @@ function GameApp() {
   const [pulseEvents, setPulseEvents] = useState<PulseEvent[]>([]);
   const [orderOpen, setOrderOpen] = useState(false);
   const [throwMode, setThrowMode] = useState(false);
-  const [strikeMode, setStrikeMode] = useState(false);
   const [pendingStrike, setPendingStrike] = useState<{ x: number; y: number } | null>(null);
   const [focusTarget, setFocusTarget] = useState<{ id: number; x: number; y: number } | null>(null);
   const [replaying, setReplaying] = useState(false);
@@ -499,8 +498,10 @@ function GameApp() {
           (event.data.resourceEvents ?? []).filter((item) => !stepResourceIds.has(item.id)),
           (event.data.movementEvents ?? []).filter((item) => !stepMovementIds.has(item.id)),
           (event.data.events ?? []).filter((item) => !stepNoticeIds.has(item.id)),
-          (event.data.pulseEvents ?? []).filter((item) => !stepPulseIds.has(item.id)),
+          (event.data.pulseEvents ?? []).filter((item) => !stepPulseIds.has(item.id) && !(steps.length && item.turnOf === state.playerFaction)),
         );
+        // A short circuit at the start of the player's turn plays once the opponent's replay is over.
+        const turnStartPulses = steps.length ? (event.data.pulseEvents ?? []).filter((item) => !stepPulseIds.has(item.id) && item.turnOf === state.playerFaction) : [];
         if (event.data.incomeEvents?.length) {
           const income = event.data.incomeEvents;
           setPendingIncome((previous) => {
@@ -528,6 +529,7 @@ function GameApp() {
               // Back to the player: start-of-turn income and couriers, then a knock on the door.
               const last = steps[steps.length - 1];
               const turnCues: SoundCue[] = [...soundCues(last.after, state, { income: event.data.incomeEvents, couriers: event.data.courierEvents })];
+              if (turnStartPulses.length) turnCues.push({ id: "hit", faction: "robots" }); // the short circuit crackles
               if (state.status === "running") turnCues.push({ id: "yourTurn", faction: state.playerFaction });
               playCues(turnCues);
               replayingRef.current = false;
@@ -536,6 +538,7 @@ function GameApp() {
               if (state.status !== "running") setResultPending(true);
               dispatch(syncState(state));
               showCouriers();
+              if (turnStartPulses.length) setPulseEvents((previous) => [...previous, ...turnStartPulses].slice(-20));
               for (const id of arrivedResourcesRef.current.splice(0)) {
                 workerRef.current?.postMessage({ type: "RESOURCE_ARRIVED", id } satisfies GameCommand);
               }
@@ -762,12 +765,15 @@ function GameApp() {
     }
   }, [pendingIntro, firstExperience, firstCable, firstDelivery, firstSocial, firstCapture, welcome, intro, game?.tutorial, game?.debugScenario]);
   // A new selection closes the order card and leaves throw targeting.
-  useEffect(() => { setOrderOpen(false); setThrowMode(false); setStrikeMode(false); setPendingStrike(null); }, [selectedId]);
+  useEffect(() => { setOrderOpen(false); setThrowMode(false); setPendingStrike(null); }, [selectedId]);
   const courierUnit = game && selectedUnit && game.playerFaction === "lorgoshki" && selectedUnit.faction === game.playerFaction && selectedUnit.kind !== "virus" ? selectedUnit : undefined;
   const courierTargets = useMemo(() => (game && courierUnit && throwMode ? throwTargets(game, courierUnit) : []), [game, courierUnit, throwMode]);
   const strikeUnit = game && selectedUnit && selectedUnit.faction === game.playerFaction && selectedUnit.kind === "framework" ? selectedUnit : undefined;
-  const strikeRange = useMemo(() => (game && strikeUnit && strikeMode ? strikeTargets(game, strikeUnit) : []), [game, strikeUnit, strikeMode]);
-  const strikeZone = useMemo(() => (game && strikeMode && pendingStrike ? { center: pendingStrike, cells: strikeArea(game, pendingStrike) } : undefined), [game, strikeMode, pendingStrike]);
+  /** A selected framework that can still release: its reach lights up red right away, no button needed. */
+  const strikeReady = Boolean(game && strikeUnit && !strikeUnit.attacked && strikeUnit.stun !== "stunned" && game.status === "running" && game.activeFaction === game.playerFaction);
+  // Tiles it can also walk to keep the move highlight: a tap there moves (strike next to you by tapping the enemy).
+  const strikeRange = useMemo(() => (game && strikeUnit && strikeReady ? strikeTargets(game, strikeUnit).filter((tile) => !canMoveTo(game, strikeUnit, tile)) : []), [game, strikeUnit, strikeReady]);
+  const strikeZone = useMemo(() => (game && strikeReady && pendingStrike ? { center: pendingStrike, cells: strikeArea(game, pendingStrike) } : undefined), [game, strikeReady, pendingStrike]);
   const tutorialStep = game ? currentTutorialStep(game) : null;
   const tutorialTile = !replaying && game?.status === "running" ? tutorialStep?.target?.tile : undefined;
   /** " tutorial-target" on the UI element the coach points at. */
@@ -834,19 +840,18 @@ function GameApp() {
     const attacker = units.find((unit) => unit.id === selectedId);
     setSelectedCoffeeId(null);
     setSelectedResource(null);
-    if (strikeMode && attacker?.kind === "framework") {
-      if (canStrikeAt(game, attacker, { x, y })) {
+    if (strikeReady && attacker?.kind === "framework" && canStrikeAt(game, attacker, { x, y })) {
+      const aimed = pendingStrike?.x === x && pendingStrike.y === y;
+      if (aimed || enemy || !canMoveTo(game, attacker, { x, y })) {
         // First tap previews the zone, a second tap on the same tile strikes.
-        if (pendingStrike?.x === x && pendingStrike.y === y) {
-          setStrikeMode(false);
+        if (aimed) {
           setPendingStrike(null);
           send({ type: "ATTACK", unitId: attacker.id, x, y });
         } else setPendingStrike({ x, y });
         return;
       }
-      setStrikeMode(false);
-      setPendingStrike(null);
     }
+    if (pendingStrike) setPendingStrike(null);
     if (throwMode && attacker && canThrowAt(game, attacker, { x, y })) {
       setThrowMode(false);
       send({ type: "THROW", unitId: attacker.id, x, y });
@@ -1149,20 +1154,14 @@ function GameApp() {
             {selectedUnit.kind === "chatbot" && selectedUnit.stun !== "stunned" && <p>{selectedUnit.attacked ? text.chatbotSpent
               : units.some((target) => canAttack(game, selectedUnit, target)) ? text.chatbotHint : text.chatbotNoTarget}</p>}
             {strikeUnit && strikeUnit.stun !== "stunned" && <>
-              {strikeMode && <div className="context-title">{(() => {
-                if (!pendingStrike) return text.strikeAim;
+              <div className="context-title">{(() => {
+                if (strikeUnit.attacked) return text.strikeSpent;
+                if (!pendingStrike) return `${text.strikeAim} ${text.strikeHint.replace("{c}", String(Math.round(effectiveAttack(game, strikeUnit))))}`;
                 const hits = strikePreview(game, strikeUnit, pendingStrike);
                 const xpWord = language === "ru" ? "опыт" : "XP";
                 const list = hits.map((hit) => `${hit.unit.name[language]} −${hit.damage} HP${hit.xpLoss ? `, −1 ${xpWord}` : ""}`).join("; ");
                 return `${hits.length ? text.strikeTargets.replace("{list}", list) : text.strikeFog} ${text.strikeConfirm}`;
-              })()}</div>}
-              <div className="context-options">
-                <button type="button" className={`context-option sabotage-action${strikeMode ? " ready" : ""}`} disabled={strikeUnit.attacked} aria-pressed={strikeMode}
-                  onClick={() => { setStrikeMode((value) => !value); setPendingStrike(null); }}>
-                  <img src="game-art/world/icon-framework-strike.png" alt="" /><strong>{text.strike}</strong>
-                  <small>{strikeUnit.attacked ? text.strikeSpent : text.strikeHint.replace("{c}", String(Math.round(effectiveAttack(game, strikeUnit))))}</small>
-                </button>
-              </div>
+              })()}</div>
             </>}
           </div>}
           {courierUnit && <div className="context-actions courier-status" role="status">

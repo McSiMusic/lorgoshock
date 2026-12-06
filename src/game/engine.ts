@@ -1,5 +1,5 @@
-import type { Base, BotAction, CombatEvent, CourierEvent, DeliveryItem, Faction, GameCommand, GameEvent, GameState, IncomeEvent, MovementEvent, PulseEvent, ResourceEvent, Tile, Unit, UnitKind } from "./model";
-import { AI_STRATEGIES, CITY_EFFECT_TURNS, COFFEE_THROW_DAMAGE, DELIVERY_ITEMS, UNIT_BY_TIER, UNIT_DEFINITIONS, UNIT_NAMES_EN } from "./model";
+import type { Base, BotAction, Cable, CombatEvent, CourierEvent, DeliveryItem, Faction, GameCommand, GameEvent, GameState, IncomeEvent, MovementEvent, PulseEvent, ResourceEvent, Tile, Unit, UnitKind } from "./model";
+import { AI_STRATEGIES, CITY_EFFECT_TURNS, COFFEE_THROW_DAMAGE, DELIVERY_ITEMS, FRAMEWORK_AREA, UNIT_BY_TIER, UNIT_DEFINITIONS, UNIT_NAMES_EN } from "./model";
 import { hash, makeIdentity } from "./names";
 import { STARLINKEDIN_BRANCH, TECHNOLOGIES, researchCost } from "./technologies";
 import {
@@ -312,6 +312,10 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
     const ownStrike = framework.faction === game.playerFaction;
     const seenBefore = new Set(hits.filter((hit) => isUnitVisibleTo(game, game.playerFaction, hit.unit)).map((hit) => hit.unit.id));
     const seen = (unit: Unit) => seenBefore.has(unit.id);
+    // One shot lands on the chosen tile and a wave rolls over the 3×3 zone: drawn when the player sees either end.
+    if (ownStrike || isUnitVisibleTo(game, game.playerFaction, framework) || game.tiles[at.y * game.size + at.x]?.explored) {
+      pulse({ x: at.x, y: at.y, radius: FRAMEWORK_AREA, kind: "strike", found: [...seenBefore], from: { x: framework.x, y: framework.y } });
+    }
     for (const hit of hits) {
       const { unit } = hit;
       recordAttack(framework, unit, false, hit.damage >= unit.hp, "framework");
@@ -407,6 +411,8 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
           `The ${a.name.en} — ${b.name.en} cable is infected: both companies' income −${percent}%. Your cable is very important to us. Reboot it from any of its tiles.`);
       }
     }
+    // StarLinkedIn 3: the short circuit hits whoever stands on the cable right away (and again every Robots' turn).
+    shortCircuit(unit.faction, infected);
     return true;
   }
 
@@ -475,9 +481,14 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
 
   /** StarLinkedIn 3: at the start of the robots' turn enemy units on infected cable tiles take damage. */
   function infrastructureBlackout(faction: Faction): void {
+    shortCircuit(faction, game.cables, faction);
+  }
+
+  /** StarLinkedIn 3 damage to enemy units on `cables` infected by `faction` (`turnOf`: at the start of whose turn). */
+  function shortCircuit(faction: Faction, cables: Cable[], turnOf?: Faction): void {
     if (faction !== "robots" || game.tech[faction][STARLINKEDIN_BRANCH] < 3) return;
     const hit = new Set<string>();
-    for (const cable of game.cables) {
+    for (const cable of cables) {
       if (cable.infected?.faction !== faction) continue;
       for (const cell of cable.cells) {
         const victim = unitAt(cell.x, cell.y);
@@ -488,7 +499,10 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
       const dealt = Math.min(victim.hp, BLACKOUT_DAMAGE);
       victim.hp -= dealt;
       const visible = victim.faction === game.playerFaction || Boolean(game.tiles[victim.y * game.size + victim.x]?.explored);
-      if (visible) logEvent(game, `Короткое замыкание на заражённом кабеле: ${victim.name.ru} теряет ${dealt} HP.`, `Short circuit on an infected cable: ${victim.name.en} loses ${dealt} HP.`);
+      if (visible) {
+        logEvent(game, `Короткое замыкание на заражённом кабеле: ${victim.name.ru} теряет ${dealt} HP.`, `Short circuit on an infected cable: ${victim.name.en} loses ${dealt} HP.`);
+        pulse({ x: victim.x, y: victim.y, radius: 0, kind: "shock", found: [victim.id], amount: dealt, ...(turnOf ? { turnOf } : {}) });
+      }
       if (victim.hp <= 0) {
         removeUnit(victim);
         if (visible) notifyDeath(victim);
