@@ -421,7 +421,9 @@ export function playAiTurn(session: EngineSession, faction: Faction, options: Ai
           + (ownCable && virusWarning(game, unit) ? 6 + weights.guard / 2 : 0)
           + (tileInfo?.poi && !tileInfo.poiClaimed ? weights.poi : 0)
           // Rover: a wall that ruins deliveries — stand where many enemies are within 2 tiles.
-          + (unit.kind === "rover" ? live.filter((enemy) => gridDistance(enemy, tile) <= 2).length * 5 - homeDistance : 0)
+          // A seen enemy waiting for a courier is worth more: the order arrives next turn unless a rover is near.
+          + (unit.kind === "rover" ? live.filter((enemy) => gridDistance(enemy, tile) <= 2)
+            .reduce((sum, enemy) => sum + (game.deliveries.some((entry) => entry.unitId === enemy.id) ? 17 : 5), 0) - homeDistance : 0)
           // Chatbot / framework: an enemy within reach but not next to it.
           + (FRAGILE.has(unit.kind) ? fragileScore(unit, tile) : 0)
           + (tileInfo && revealsUnknown(tileInfo) ? weights.explore / 2 : 0)

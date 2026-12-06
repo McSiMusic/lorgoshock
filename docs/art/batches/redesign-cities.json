@@ -56,25 +56,25 @@
       "id": "bridge-human-x",
       "file": "world/bridge-human-x.png",
       "kind": "sprite",
-      "prompt": "A short wooden footbridge with stone ends and simple wooden railings, running diagonally from bottom-left to top-right in isometric view."
+      "prompt": "A short wooden footbridge with stone ends and simple wooden railings, running diagonally from top-left to bottom-right in isometric view (grid x axis)."
     },
     {
       "id": "bridge-human-y",
       "file": "world/bridge-human-y.png",
       "kind": "sprite",
-      "prompt": "A short wooden footbridge with stone ends and simple wooden railings, running diagonally from bottom-right to top-left in isometric view."
+      "prompt": "A short wooden footbridge with stone ends and simple wooden railings, running diagonally from bottom-left to top-right in isometric view."
     },
     {
       "id": "bridge-robot-x",
       "file": "world/bridge-robot-x.png",
       "kind": "sprite",
-      "prompt": "A short futuristic steel bridge in dark graphite with glowing cyan rails and cable trays, running diagonally from bottom-left to top-right in isometric view."
+      "prompt": "A short futuristic steel bridge in dark graphite with glowing cyan rails and cable trays, running diagonally from top-left to bottom-right in isometric view (grid x axis)."
     },
     {
       "id": "bridge-robot-y",
       "file": "world/bridge-robot-y.png",
       "kind": "sprite",
-      "prompt": "A short futuristic steel bridge in dark graphite with glowing cyan rails and cable trays, running diagonally from bottom-right to top-left in isometric view."
+      "prompt": "A short futuristic steel bridge in dark graphite with glowing cyan rails and cable trays, running diagonally from bottom-left to top-right in isometric view."
     }
   ]
 }

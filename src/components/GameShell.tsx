@@ -61,7 +61,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     revealMap: "REVEAL MAP", revealMapHint: "Debug: reveal the map without changing visibility rules",
     opponent: "OPPONENT", neutralCity: "Unclaimed startup", empty: "Select a unit, company, or resource on the map.",
     resource: "GATHER RESOURCE", moveHere: "MOVE HERE", coffee: "Coffee break", coffeeText: "Choosing a bonus ends this unit's turn.",
-    bonus: "TOKEN BONUS", heal: "HEAL", balcony: "CLIMB TO BALCONY", wifi: "CONNECT TO WI-FI", scouting: "Reveal radius 4", speed: "PERMANENT SPEED", collectCoins: "COLLECT BLET-COINS", robotCoffee: "Thermal latte: choosing a bonus ends this unit's turn.", next: "NEW GAME", won: "The rival has no companies left.",
+    bonus: "TOKEN BONUS", heal: "HEAL", balcony: "CLIMB TO BALCONY", wifi: "CONNECT TO WI-FI", scouting: "Reveal radius 4", speed: "PERMANENT SPEED", collectCoins: "COLLECT", robotCoffee: "Thermal latte: choosing a bonus ends this unit's turn.", next: "NEW GAME", won: "The rival has no companies left.",
     lost: "You have no companies left. Try a new strategy.", statusWin: "VICTORY", statusLost: "SESSION ENDED",
     cityHint: "Training happens here. Select a highlighted resource to gather it.", expandedMessage: "This company claimed available tiles within 5×5.",
     cityFull: "Company capacity is full.", selectGarrison: "SELECT A UNIT",
@@ -97,14 +97,14 @@ const TEXT: Record<Language, Record<string, string>> = {
     treasureTitle: "BLET-COINS", treasureDetail: "Move a unit here and wait until next turn. Click the coin icon to collect +7 tokens instead of moving.",
     coffeeTitle: "COFFEE SHOP", coffeeDetail: "Move a unit here and wait until next turn to choose a coffee-break bonus.",
     attackStat: "ATK", rangeStat: "RANGE",
-    xp: "XP", topGrade: "TOP GRADE", noGrades: "NO GRADES", promote: "PROMOTE", firmware: "FIRMWARE UPDATE", hpTo: "HP to", requires: "Requires", experience: "+1 XP", experienceSmall: "toward promotion",
+    xp: "XP", topGrade: "TOP GRADE", noGrades: "NO GRADES", promote: "PROMOTE", firmware: "FIRMWARE", hpTo: "HP to", requires: "Requires", experience: "+1 XP", experienceSmall: "toward promotion",
     promoteReady: "Ready for a promotion", promoteReadyRobot: "Firmware update available", promoteHint: "A promotion restores full health and does not spend the unit's action — you can even promote right after an attack.",
     introTitle: "Experience and grades", introText: "Units earn experience for defeating enemies (counterattacks count), taking over companies and coffee breaks. Enough experience → a promotion button: Junior → Mid-level → Senior. A promotion fully heals the unit and does not spend its action. Same salary, twice the expectations.",
     introRobotText: "Robots earn experience for defeating enemies (counterattacks count), takeovers and coffee breaks. Enough experience → a firmware update: v1 → v2 → v3. The update fully repairs the robot and does not spend its action. Changelog: minor bug fixes.",
-    infect: "INFECT CABLE", infectHint: "Spends the virus's action: both linked companies lose {p}% income until someone reboots the cable.",
-    infectWaiting: "Tapped into an enemy cable: the infection is ready next turn. Don't move.",
-    reboot: "REBOOT CABLE", rebootHint: "Have you tried turning it off and on again? Clears the infection; spends the unit's action.",
-    securityCheck: "SECURITY AUDIT", securityHint: "Reveals viruses within 3 tiles: they stay visible until they move. Spends the unit's action.",
+    infect: "INFECT", infectHint: "Spends the virus's action: both linked companies lose {p}% income until someone reboots the cable.",
+    infectWaiting: "On an enemy cable: infect next turn, don't move",
+    reboot: "REBOOT", rebootHint: "Have you tried turning it off and on again? Clears the infection; spends the unit's action.",
+    securityCheck: "AUDIT", securityHint: "Reveals viruses within 3 tiles: they stay visible until they move. Spends the unit's action.",
     securitySpent: "The unit has already acted this turn.",
     virusNear: "Virus within 3 tiles!", virusDistance: "Nearest virus: {n} tiles", noVirusNear: "No viruses within 3 tiles", noVirus: "No viruses on the map",
     virusHidden: "Invisible to the enemy outside your companies", virusRevealed: "Spotted! Visible until it moves",
@@ -113,23 +113,23 @@ const TEXT: Record<Language, Record<string, string>> = {
     cablesText: "Cables link your companies along the shortest land route. A robot virus can infect a cable: both linked companies lose income. Any of your units can clear it with \"Reboot\" from any tile of the cable. The security team helps find the invisible virus. Your cable is very important to us.",
     cablesRobotText: "Cables link companies of one side. With StarLinkedIn 1 you can hire a virus: outside your companies the enemy can't see it. Wait a turn on an enemy cable, then infect it: both linked companies lose 50% income. If an enemy bumps into the virus, it stays visible until it moves.",
     gotIt: "GOT IT",
-    order: "ORDER DELIVERY", orderTitle: "Courier · arrives next turn, the order costs no action",
+    order: "ORDER", orderTitle: "Courier · arrives next turn, the order costs no action",
     orderPending: "Courier on the way", orderHolding: "Hands full", orderTokens: "Not enough tokens",
-    roverWarning: "A rover is within 2 tiles: the delivery will fail and the tokens burn. Red tiles are known rover zones.",
+    roverWarning: "Rover within 2 tiles: the delivery will fail",
     roverZoneHint: "Red tiles: this rover's zone. A Lorgoshki delivery landing there is taken, the tokens burn.",
     inTransit: "Courier on the way: {item}. Arrives next turn.", holding: "In hand: {item}",
     throwHint: "Tap a highlighted target within 3 tiles.", noThrowTarget: "No target within 3 tiles", throwSpent: "Already attacked this turn",
     usbEffect: "income −50%: USB stick ({n} turns left)", capacityEffect: "capacity −1 ({n} turns left)",
-    effectRebootHint: "Put a unit on the company tile and press Reboot.", rebootCity: "REBOOT COMPANY", rebootCityHint: "Have you tried turning it off and on again? Removes the USB stick and the capacity cut; spends the unit's action.",
+    effectRebootHint: "Put a unit on the company tile and press Reboot.", rebootCity: "REBOOT", rebootCityHint: "Have you tried turning it off and on again? Removes the USB stick and the capacity cut; spends the unit's action.",
     deliveryTitle: "Courier delivery",
-    deliveryText: "Couriers aren't hired — they're ordered. Pick a unit and tap Order delivery: the courier arrives next turn. A robot rover within 2 tiles of the recipient takes the order and the tokens burn — red tiles show known rover zones. Tip not included.",
+    deliveryText: "Couriers aren't hired — they're ordered. Pick a unit and tap Order: the courier arrives next turn. A robot rover within 2 tiles of the recipient takes the order and the tokens burn — red tiles show known rover zones. Tip not included.",
     deliveryRobotText: "Lorgoshki order couriers: iced coffee to throw, USB sticks and capacity cuts for your companies. Your rover ruins any delivery within 2 tiles of it. A unit on a sabotaged company tile can press Reboot.",
     stunnedShort: "STUNNED", stunnedLine: "Stunned: skips this turn. \"Your call is very important to us.\"",
     recoveringLine: "Back on the line: can't be stunned again this turn.",
-    chatbotHint: "Tap a highlighted enemy within 2 tiles: it skips its next turn. No damage, no counterattack.",
-    chatbotNoTarget: "Nobody to call within 2 tiles (a stunned or just recovered unit doesn't pick up).", chatbotSpent: "The line is busy: the chatbot already called this turn.",
+    chatbotHint: "Tap an enemy within 2 tiles: it skips a turn",
+    chatbotNoTarget: "Nobody to call within 2 tiles", chatbotSpent: "The line is busy: the chatbot already called this turn.",
     strikeHint: "3×3 zone: centre up to −{c}, edge less, −1 XP each.",
-    strikeAim: "Red tiles are in reach: tap one to strike there, fog included.", strikeSpent: "Already released this turn",
+    strikeAim: "Tap a red tile to strike.", strikeSpent: "Already released this turn",
     socialTitle: "Social networks",
     captureTitle: "Sell yourself",
     captureText: "A takeover is now a quick test: stop the pointer in the green zone. Miss, and you hear \"We'll call you back\": the unit stays, the action is spent, and next turn the zone is wider. Bigger companies have narrower zones. Stop on the thin gold strip at the zone's edge for +2 tokens.",
@@ -151,7 +151,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     revealMap: "ОТКРЫТЬ КАРТУ", revealMapHint: "Отладка: открыть карту, не меняя правила видимости",
     opponent: "СОПЕРНИК", neutralCity: "Свободный стартап", empty: "Выбери юнита, компанию или ресурс на карте.",
     resource: "СОБРАТЬ РЕСУРС", moveHere: "ПЕРЕЙТИ СЮДА", coffee: "Кофе-брейк", coffeeText: "Выбор бонуса завершает ход этого юнита.",
-    bonus: "БОНУС ТОКЕНОВ", heal: "ЛЕЧЕНИЕ", balcony: "ПОДНЯТЬСЯ НА БАЛКОН", wifi: "ПОДКЛЮЧИТЬСЯ К WI-FI", scouting: "Открыть радиус 4", speed: "СКОРОСТЬ НАВСЕГДА", collectCoins: "СОБРАТЬ BLET-КОИНЫ", robotCoffee: "Термолатте: выбор бонуса завершает ход этого юнита.", next: "НОВАЯ ИГРА", won: "У соперника не осталось компаний.",
+    bonus: "БОНУС ТОКЕНОВ", heal: "ЛЕЧЕНИЕ", balcony: "ПОДНЯТЬСЯ НА БАЛКОН", wifi: "ПОДКЛЮЧИТЬСЯ К WI-FI", scouting: "Открыть радиус 4", speed: "СКОРОСТЬ НАВСЕГДА", collectCoins: "СОБРАТЬ", robotCoffee: "Термолатте: выбор бонуса завершает ход этого юнита.", next: "НОВАЯ ИГРА", won: "У соперника не осталось компаний.",
     lost: "У тебя не осталось компаний. Попробуй другую стратегию.", statusWin: "ПОБЕДА", statusLost: "ИГРА ЗАВЕРШЕНА",
     cityHint: "Тренировка проходит здесь. Выбери подсвеченный ресурс, чтобы собрать его.", expandedMessage: "Компания заняла доступные клетки в области 5×5.",
     cityFull: "Вместимость компании исчерпана.", selectGarrison: "ВЫБРАТЬ ЮНИТА",
@@ -187,14 +187,14 @@ const TEXT: Record<Language, Record<string, string>> = {
     treasureTitle: "BLET-КОИНЫ", treasureDetail: "Поставь сюда юнита и дождись следующего хода. Нажми на значок монеты: +7 токенов вместо движения.",
     coffeeTitle: "КОФЕЙНЯ", coffeeDetail: "Поставь сюда юнита и дождись следующего хода, чтобы выбрать бонус кофе-брейка.",
     attackStat: "АТАКА", rangeStat: "ДАЛЬНОСТЬ",
-    xp: "ОПЫТ", topGrade: "МАКС. ГРЕЙД", noGrades: "БЕЗ ГРЕЙДОВ", promote: "ПОВЫШЕНИЕ", firmware: "ОБНОВИТЬ ПРОШИВКУ", hpTo: "HP до", requires: "Нужно", experience: "+1 ОПЫТ", experienceSmall: "к повышению",
+    xp: "ОПЫТ", topGrade: "МАКС. ГРЕЙД", noGrades: "БЕЗ ГРЕЙДОВ", promote: "ПОВЫШЕНИЕ", firmware: "ПРОШИВКА", hpTo: "HP до", requires: "Нужно", experience: "+1 ОПЫТ", experienceSmall: "к повышению",
     promoteReady: "Можно повышаться", promoteReadyRobot: "Доступно обновление прошивки", promoteHint: "Повышение полностью лечит и не тратит действие юнита — можно повыситься даже сразу после атаки.",
     introTitle: "Опыт и грейды", introText: "Юниты получают опыт за победу над врагом (ответный удар тоже считается), захват компании и кофе-брейк. Хватает опыта — появляется кнопка повышения: Джуниор → Мидл → Сеньор. Повышение полностью лечит и не тратит действие. Зарплата та же, ожидания ×2.",
     introRobotText: "Роботы получают опыт за победу над врагом (ответный удар тоже считается), захват компании и кофе-брейк. Хватает опыта — доступно обновление прошивки: v1 → v2 → v3. Обновление полностью чинит робота и не тратит действие. Changelog: исправлены мелкие ошибки.",
-    infect: "ЗАРАЗИТЬ КАБЕЛЬ", infectHint: "Тратит действие вируса: обе связанные компании теряют {p}% дохода, пока кабель не перезагрузят.",
-    infectWaiting: "Вирус подключился к вражескому кабелю: заразить можно на следующем ходу. Не двигайся.",
-    reboot: "ПЕРЕЗАГРУЗИТЬ КАБЕЛЬ", rebootHint: "А вы пробовали выключить и включить? Снимает заражение; тратит действие юнита.",
-    securityCheck: "ПРОВЕРКА БЕЗОПАСНОСТИ", securityHint: "Раскрывает вирусы в радиусе 3: они видны, пока не сдвинутся. Тратит действие юнита.",
+    infect: "ЗАРАЗИТЬ", infectHint: "Тратит действие вируса: обе связанные компании теряют {p}% дохода, пока кабель не перезагрузят.",
+    infectWaiting: "На вражеском кабеле: заразить на следующем ходу, не двигайся",
+    reboot: "ПЕРЕЗАГРУЗИТЬ", rebootHint: "А вы пробовали выключить и включить? Снимает заражение; тратит действие юнита.",
+    securityCheck: "ПРОВЕРКА", securityHint: "Раскрывает вирусы в радиусе 3: они видны, пока не сдвинутся. Тратит действие юнита.",
     securitySpent: "Юнит уже действовал в этом ходу.",
     virusNear: "Вирус в радиусе 3 клеток!", virusDistance: "До ближайшего вируса: {n} кл.", noVirusNear: "В радиусе 3 вирусов нет", noVirus: "Вирусов на карте нет",
     virusHidden: "Противник не видит его вне ваших компаний", virusRevealed: "Обнаружен! Виден, пока не сдвинется",
@@ -203,23 +203,23 @@ const TEXT: Record<Language, Record<string, string>> = {
     cablesText: "Кабели соединяют ваши компании кратчайшим путём по суше. Вирус Роботов может заразить кабель — обе связанные компании теряют доход. Любой ваш юнит снимет заражение кнопкой «Перезагрузить» с любой клетки кабеля. Найти невидимый вирус помогает Служба безопасности. Ваш кабель очень важен для нас.",
     cablesRobotText: "Кабели соединяют компании одной стороны. С технологией StarLinkedIn 1 можно нанять вирус: вне своих компаний противник его не видит. Простой ход на вражеском кабеле — и вирус заражает его: обе связанные компании теряют 50% дохода. Если враг наткнётся на вирус, тот виден, пока не сдвинется.",
     gotIt: "ПОНЯТНО",
-    order: "ЗАКАЗАТЬ ДОСТАВКУ", orderTitle: "Курьер · приедет на следующем ходу, заказ не тратит действие",
+    order: "ЗАКАЗАТЬ", orderTitle: "Курьер · приедет на следующем ходу, заказ не тратит действие",
     orderPending: "Курьер уже в пути", orderHolding: "Руки заняты", orderTokens: "Не хватает токенов",
-    roverWarning: "Ровер в радиусе 2: доставка сорвётся, токены сгорят. Красные клетки — известные зоны роверов.",
+    roverWarning: "Ровер в радиусе 2: доставка сорвётся",
     roverZoneHint: "Красные клетки — зона этого ровера. Доставку Лоргошков сюда перехватят, токены сгорят.",
     inTransit: "Курьер в пути: {item}. Приедет на следующем ходу.", holding: "В руках: {item}",
     throwHint: "Нажми подсвеченную цель в радиусе 3.", noThrowTarget: "Нет цели в радиусе 3", throwSpent: "Уже атаковал в этот ход",
     usbEffect: "доход −50%: флешка (ещё {n} х.)", capacityEffect: "вместимость −1 (ещё {n} х.)",
-    effectRebootHint: "Поставь юнита на клетку компании и нажми «Перезагрузить».", rebootCity: "ПЕРЕЗАГРУЗИТЬ КОМПАНИЮ", rebootCityHint: "А вы пробовали выключить и включить? Снимает флешку и «оптимизацию»; тратит действие юнита.",
+    effectRebootHint: "Поставь юнита на клетку компании и нажми «Перезагрузить».", rebootCity: "ПЕРЕЗАГРУЗИТЬ", rebootCityHint: "А вы пробовали выключить и включить? Снимает флешку и «оптимизацию»; тратит действие юнита.",
     deliveryTitle: "Доставка курьером",
-    deliveryText: "Курьеров не нанимают — их заказывают. Выбери юнита и нажми «Заказать доставку»: курьер приедет на следующем ходу. Если в радиусе 2 от получателя есть ровер Роботов, он заберёт заказ, а токены сгорят — красные клетки показывают известные зоны роверов. Чаевые не включены.",
+    deliveryText: "Курьеров не нанимают — их заказывают. Выбери юнита и нажми «Заказать»: курьер приедет на следующем ходу. Если в радиусе 2 от получателя есть ровер Роботов, он заберёт заказ, а токены сгорят — красные клетки показывают известные зоны роверов. Чаевые не включены.",
     deliveryRobotText: "Лоргошки заказывают курьеров: айс-кофе для броска, флешки и «оптимизацию» для ваших компаний. Ваш ровер срывает любую доставку в радиусе 2. Юнит на клетке пострадавшей компании может нажать «Перезагрузить».",
     stunnedShort: "ОГЛУШЁН", stunnedLine: "Оглушён: пропускает этот ход. «Ваш звонок очень важен для нас».",
     recoveringLine: "Снова на связи: в этот ход его не оглушить.",
-    chatbotHint: "Нажми на подсвеченного врага в радиусе 2: он пропустит следующий ход. Без урона и без ответного удара.",
-    chatbotNoTarget: "В радиусе 2 некому дозвониться (оглушённый или только пришедший в себя не берёт трубку).", chatbotSpent: "Линия занята: чат-бот уже звонил в этот ход.",
+    chatbotHint: "Нажми на врага в радиусе 2: он пропустит ход",
+    chatbotNoTarget: "В радиусе 2 некому дозвониться", chatbotSpent: "Линия занята: чат-бот уже звонил в этот ход.",
     strikeHint: "Зона 3×3: в центре до −{c}, по краю меньше, −1 опыт каждому.",
-    strikeAim: "Красные клетки — в зоне удара: нажми на клетку, и удар полетит туда (в туман тоже можно).", strikeSpent: "Уже выпущен в этот ход",
+    strikeAim: "Нажми на красную клетку — удар полетит туда.", strikeSpent: "Уже выпущен в этот ход",
     socialTitle: "Соцсети",
     captureTitle: "Продай себя",
     captureText: "Захват — это теперь короткий тест: останови указатель в зелёной зоне. Промах — «Мы вам перезвоним»: юнит остаётся, действие потрачено, а в следующий ход зона шире. Чем крупнее компания, тем уже зона. Тонкая золотая полоска у края зоны — ещё +2 токена.",
@@ -233,8 +233,12 @@ const UNIT_NAMES: Record<Language, Partial<Record<UnitKind, string>>> = { en: UN
 
 /** One-time explanation cards. Stored outside the game state so they never affect determinism. */
 const INTROS_KEY = "lorgoshock-intros";
-/** Set once the "take the tutorial?" question has been asked: it is offered on the very first game only. */
+/**
+ * Set once the "take the tutorial?" question has been asked for a faction: it is offered on the first game of each
+ * side (finishing the Lorgoshki tutorial doesn't teach the Robots). The old shared key counts as the Lorgoshki one.
+ */
 const TUTORIAL_OFFERED_KEY = "lorgoshock-tutorial-offered";
+const tutorialOfferedKey = (side: Faction) => `${TUTORIAL_OFFERED_KEY}-${side}`;
 
 function createSeed(): string {
   return Math.random().toString(36).slice(2, 8).toUpperCase();
@@ -647,9 +651,9 @@ function GameApp() {
     setPanel(null);
   };
 
-  const markTutorialOffered = () => {
+  const markTutorialOffered = (side: Faction) => {
     try {
-      window.localStorage.setItem(TUTORIAL_OFFERED_KEY, "1");
+      window.localStorage.setItem(tutorialOfferedKey(side), "1");
     } catch {
       // Without storage the question may come back next time; harmless.
     }
@@ -658,13 +662,14 @@ function GameApp() {
   const startGame = (skipOffer = false) => {
     let offered = true;
     try {
-      offered = window.localStorage.getItem(TUTORIAL_OFFERED_KEY) === "1";
+      offered = window.localStorage.getItem(tutorialOfferedKey(faction)) === "1"
+        || (faction === "lorgoshki" && window.localStorage.getItem(TUTORIAL_OFFERED_KEY) === "1");
     } catch {
       offered = true;
     }
-    // The very first game asks whether to take the tutorial; after that, never again (the "?" button stays).
+    // The first game of each side asks whether to take that side's tutorial; after that, never again (the "?" button stays).
     if (!skipOffer && !offered) {
-      markTutorialOffered();
+      markTutorialOffered(faction);
       setTutorialOffer(true);
       return;
     }
@@ -684,7 +689,7 @@ function GameApp() {
   };
 
   const startTutorial = (tutorialFaction: Faction) => {
-    markTutorialOffered();
+    markTutorialOffered(tutorialFaction);
     setTutorialOffer(false);
     resetForNewGame();
     window.history.replaceState({}, "", window.location.pathname);
@@ -770,16 +775,31 @@ function GameApp() {
   const strikeRange = useMemo(() => (game && strikeUnit && strikeReady ? strikeTargets(game, strikeUnit).filter((tile) => !canMoveTo(game, strikeUnit, tile)) : []), [game, strikeUnit, strikeReady]);
   const tutorialStep = game ? currentTutorialStep(game) : null;
   const tutorialTile = !replaying && game?.status === "running" ? tutorialStep?.target?.tile : undefined;
+  // In the tutorial the log toasts go right under the coach's card, not over it: track where the card ends.
+  const tutorialOn = Boolean(game?.tutorial);
+  useEffect(() => {
+    if (!tutorialOn) return;
+    const coach = document.querySelector<HTMLElement>(".tutorial-coach");
+    if (!coach || typeof ResizeObserver === "undefined") return;
+    const place = () => document.documentElement.style.setProperty("--coach-bottom", `${coach.getBoundingClientRect().bottom}px`);
+    const observer = new ResizeObserver(place);
+    observer.observe(coach);
+    window.addEventListener("resize", place);
+    place();
+    return () => { observer.disconnect(); window.removeEventListener("resize", place); };
+  }, [tutorialOn]);
   /** " tutorial-target" on the UI element the coach points at. */
   const tut = (id: string) => (!replaying && tutorialStep?.target?.ui === id ? " tutorial-target" : "");
   const tutorialBranch = tutorialStep?.expect?.type === "RESEARCH" ? (tutorialStep.expect as { branch?: number }).branch : undefined;
-  // A selected rover (own, or a visible enemy one) shows its interception zone right away.
-  const zoneRover = !game ? undefined : selectedUnit?.kind === "rover" ? selectedUnit
+  // A selected enemy rover shows its interception zone right away. An own rover shows nothing while it can still move
+  // (red tiles hid its move targets), and a faint zone once it has moved.
+  const ownRoverZone = Boolean(game && selectedUnit?.kind === "rover" && selectedUnit.faction === game.playerFaction);
+  const zoneRover = !game ? undefined : selectedUnit?.kind === "rover" ? (ownRoverZone && !selectedUnit.moved ? undefined : selectedUnit)
     : !selectedUnit && selectedPosition ? units.find((unit) => unit.kind === "rover" && unit.x === selectedPosition.x && unit.y === selectedPosition.y
       && (revealMap || isUnitVisibleTo(game, game.playerFaction, unit))) : undefined;
   const roverZoneX = zoneRover?.x, roverZoneY = zoneRover?.y;
-  const mapOverlay = useMemo(() => ({ roverZones: orderOpen, roverZoneAround: roverZoneX === undefined || roverZoneY === undefined ? undefined : { x: roverZoneX, y: roverZoneY }, throwTargets: courierTargets, strikeRange, tutorialTile }),
-    [orderOpen, roverZoneX, roverZoneY, courierTargets, strikeRange, tutorialTile]);
+  const mapOverlay = useMemo(() => ({ roverZones: orderOpen, roverZoneAround: roverZoneX === undefined || roverZoneY === undefined ? undefined : { x: roverZoneX, y: roverZoneY }, roverZoneFaint: ownRoverZone, throwTargets: courierTargets, strikeRange, tutorialTile }),
+    [orderOpen, roverZoneX, roverZoneY, ownRoverZone, courierTargets, strikeRange, tutorialTile]);
   const orderLock = (item: DeliveryItem): string | null => {
     if (!game || !courierUnit) return null;
     if (!isDeliveryUnlocked(game, item)) return `${text.requires}: ${TECHNOLOGIES[language].lorgoshki[1].name} ${DELIVERY_ITEMS[item].unlockTech?.level}`;
@@ -1011,7 +1031,7 @@ function GameApp() {
           <button type="button" className="leave-button" onClick={clearGame}>{text.leave} ↗</button>
         </div>
       </header>
-      <div className="event-queue" aria-live="polite" aria-relevant="additions">
+      <div className={`event-queue${game.tutorial ? " under-coach" : ""}`} aria-live="polite" aria-relevant="additions">
         {notices.slice(0, 2).map((notice) => <EventToast key={notice.id} notice={notice} language={language} dismiss={dismissNotice} />)}
       </div>
       {storageError && <div className="save-warning" role="alert">{text[storageError]}</div>}
@@ -1073,21 +1093,6 @@ function GameApp() {
               onClick={() => { send({ type: "BUILD_BRIDGE", baseId: bridgeBase.id, x: describedTile.x, y: describedTile.y }); setSelectedResource(null); }}><span>◇</span><strong>{text.bridge}</strong><small>5 T</small></button>}
             </div>
           </div>}
-          {selectedCaptureBase && selectedUnit && !selectedCapture && <div className="context-actions capture-status" role="status">
-            <div className="context-title">{text.negotiations} · {Math.max(1, (selectedCaptureBase.capture?.readyTurn ?? game.turn + 1) - game.turn)} {text.turn.toLowerCase()}</div>
-            <p>{text.negotiationsHint}</p>
-          </div>}
-          {selectedCapture && selectedUnit && <div className="context-actions capture-status capture-status-ready" role="status">
-            <div className="context-title">{selectedUnit.moved || selectedUnit.attacked ? text.captureActionSpent : text.captureReady} · {text.captureZone.replace("{w}", String(Math.round(captureZone(game, selectedCapture).width * 100))).replace("{n}", String((selectedCapture.capture?.attempts ?? 0) + 1))}</div>
-            <p>{selectedUnit.moved || selectedUnit.attacked ? text.captureActionSpentHint : text.captureReadyHint}</p>
-            <div className="context-options"><button type="button" className={`context-option capture-action${selectedUnit.moved || selectedUnit.attacked ? "" : " ready"}${game.playerFaction === "robots" ? " robot-action" : ""}${tut("capture")}`}
-              disabled={selectedUnit.moved || selectedUnit.attacked}
-              onClick={() => openCapture(selectedCapture.id, selectedUnit.id)}>
-              <span className="capture-action-icon" aria-hidden="true">{game.playerFaction === "robots" ? "−" : "✓"}</span>
-              <strong>{game.playerFaction === "robots" ? text.layoff : text.acceptOffer}</strong>
-              <span className="capture-action-arrow" aria-hidden="true">↗</span>
-            </button></div>
-          </div>}
           {selectedCoffee && <div className="context-actions" aria-label={text.coffee}>
             <div className="context-title">{text.coffee} · {game.playerFaction === "robots" ? text.robotCoffee : text.coffeeText}</div>
             <div className="context-options">
@@ -1097,83 +1102,78 @@ function GameApp() {
               <button type="button" className="context-option" disabled={!coffeeUnit || coffeeUnit.moved || coffeeUnit.attacked || xpToPromote(coffeeUnit) === null} onClick={() => send({ type: "COFFEE", unitId: selectedCoffee.unitId, reward: "experience" })}><span>★</span><strong>{text.experience}</strong><small>{coffeeUnit && xpToPromote(coffeeUnit) === null ? text.topGrade : text.experienceSmall}</small></button>
             </div>
           </div>}
-          {selectedCoins && selectedUnit && <div className="context-actions" aria-label={text.collectCoins}>
-            <div className="context-options"><button type="button" className="context-option" disabled={selectedUnit.moved || selectedUnit.attacked}
-              onClick={() => send({ type: "COLLECT_COINS", unitId: selectedCoins.unitId })}>
-              <img src="game-art/world/blet-coins.png" alt="" /><strong>{text.collectCoins}</strong><small>+7</small>
-            </button></div>
-          </div>}
-          {promotable && promotedKind && <div className="context-actions promote-status" role="status">
-            <div className="context-title">{game.playerFaction === "robots" ? text.promoteReadyRobot : text.promoteReady} · {xpLabel(promotable)}</div>
-            <p>{text.promoteHint}</p>
-            <div className="context-options"><button type="button" className={`context-option promote-action${tut("promote")}`} onClick={() => send({ type: "PROMOTE", unitId: promotable.id })}>
-              <img src={unitPortraitPath({ kind: promotedKind, gender: promotable.gender })} alt="" />
-              <strong>{game.playerFaction === "robots" ? text.firmware : text.promote} → {unitName(promotedKind)}</strong>
-              <small>+{UNIT_DEFINITIONS[promotedKind].maxHp - promotable.hp} · {text.hpTo} {UNIT_DEFINITIONS[promotedKind].maxHp}</small>
-            </button></div>
-          </div>}
-          {selectedUnit && selectedUnit.faction === game.playerFaction && (selectedUnit.kind === "virus" || canReboot(game, selectedUnit) || securityLevel(game, game.playerFaction) > 0) && <div className="context-actions sabotage-status" role="status">
-            {selectedUnit.kind === "virus" && <div className="context-title">{selectedUnit.revealed ? text.virusRevealed : text.virusHidden}</div>}
-            {selectedUnit.kind === "virus" && selectedUnit.moved && !selectedUnit.attacked && cablesAt(game, selectedUnit).some((cable) => cable.faction !== selectedUnit.faction && !cable.infected) && <p>{text.infectWaiting}</p>}
-            {securityLevel(game, game.playerFaction) > 0 && <div className="context-title">{(() => {
-              const distance = nearestVirusDistance(game, selectedUnit);
-              if (distance !== null) return text.virusDistance.replace("{n}", String(distance));
-              if (securityLevel(game, game.playerFaction) >= 2) return text.noVirus;
-              return virusWarning(game, selectedUnit) ? text.virusNear : text.noVirusNear;
-            })()}</div>}
-            <div className="context-options">
-              {canInfect(game, selectedUnit) && <button type="button" className={`context-option sabotage-action ready${tut("infect")}`} onClick={() => send({ type: "INFECT", unitId: selectedUnit.id })}>
-                <img src="game-art/world/icon-infect.png" alt="" /><strong>{text.infect}</strong><small>{text.infectHint.replace("{p}", String(Math.round(cableCut(game, game.playerFaction) * 100)))}</small>
-              </button>}
-              {canReboot(game, selectedUnit) && <button type="button" className={`context-option sabotage-action ready${tut("reboot")}`} onClick={() => send({ type: "REBOOT", unitId: selectedUnit.id })}>
-                <img src="game-art/world/icon-reboot.png" alt="" />{(() => { const cityOnly = sabotagedCityAt(game, selectedUnit) && !cablesAt(game, selectedUnit).some((cable) => cable.faction === selectedUnit.faction && cable.infected);
-                  return <><strong>{cityOnly ? text.rebootCity : text.reboot}</strong><small>{cityOnly ? text.rebootCityHint : text.rebootHint}</small></>; })()}
-              </button>}
-              {securityLevel(game, game.playerFaction) >= 3 && <button type="button" className={`context-option sabotage-action${tut("security")}`} disabled={!canSecurityCheck(game, selectedUnit)}
-                onClick={() => send({ type: "SECURITY_CHECK", unitId: selectedUnit.id })}>
-                <img src="game-art/world/icon-virus-warning.png" alt="" /><strong>{text.securityCheck}</strong><small>{canSecurityCheck(game, selectedUnit) ? text.securityHint : text.securitySpent}</small>
-              </button>}
-            </div>
-          </div>}
-          {selectedUnit && selectedUnit.faction === game.playerFaction && ((selectedUnit.stun && !courierUnit) || selectedUnit.kind === "chatbot" || strikeUnit) && <div className="context-actions social-status" role="status">
-            {selectedUnit.stun === "stunned" && <div className="context-title stun-line">{text.stunnedLine}</div>}
-            {selectedUnit.stun === "recovering" && <div className="context-title">{text.recoveringLine}</div>}
-            {selectedUnit.kind === "chatbot" && selectedUnit.stun !== "stunned" && <p>{selectedUnit.attacked ? text.chatbotSpent
-              : units.some((target) => canAttack(game, selectedUnit, target)) ? text.chatbotHint : text.chatbotNoTarget}</p>}
-            {strikeUnit && strikeUnit.stun !== "stunned" && <>
-              <div className="context-title">{(() => {
-                if (strikeUnit.attacked) return text.strikeSpent;
-                return `${text.strikeAim} ${text.strikeHint.replace("{c}", String(Math.round(effectiveAttack(game, strikeUnit))))}`;
-              })()}</div>
-            </>}
-          </div>}
-          {courierUnit && <div className="context-actions courier-status" role="status">
-            {courierUnit.stun === "stunned" && <div className="context-title stun-line">{text.stunnedLine}</div>}
-            {courierUnit.stun === "recovering" && <div className="context-title">{text.recoveringLine}</div>}
-            {game.deliveries.filter((entry) => entry.unitId === courierUnit.id).map((entry) => <div className="context-title" key={entry.id}>{text.inTransit.replace("{item}", courierText.itemNames[entry.item])}</div>)}
-            {courierUnit.item && <div className="context-title">{text.holding.replace("{item}", courierText.itemNames[courierUnit.item])}{throwMode ? ` · ${text.throwHint}` : ""}</div>}
-            {roversNear(game, courierUnit.faction, courierUnit, game.playerFaction).length > 0 && (orderOpen || game.deliveries.some((entry) => entry.unitId === courierUnit.id)) && <p className="rover-warning">{text.roverWarning}</p>}
-            <div className="context-options">
-              {courierUnit.item && <button type="button" className={`context-option sabotage-action${throwMode ? " ready" : ""}${throwMode ? "" : tut("throw")}`} disabled={courierUnit.attacked || !throwTargets(game, courierUnit).length}
-                aria-pressed={throwMode} onClick={() => { setThrowMode((value) => !value); setOrderOpen(false); }}>
+          {selectedUnit && selectedUnit.faction === game.playerFaction && (() => {
+            const unit = selectedUnit;
+            const spent = unit.moved || unit.attacked;
+            const security = securityLevel(game, game.playerFaction);
+            const status: string[] = [];
+            if (unit.stun === "stunned") status.push(text.stunnedLine);
+            if (unit.stun === "recovering") status.push(text.recoveringLine);
+            if (selectedCaptureBase && !selectedCapture) status.push(`${text.negotiations} · ${Math.max(1, (selectedCaptureBase.capture?.readyTurn ?? game.turn + 1) - game.turn)} ${text.turn.toLowerCase()}`);
+            if (selectedCapture) status.push(`${spent ? text.captureActionSpent : text.captureReady} · ${text.captureZone.replace("{w}", String(Math.round(captureZone(game, selectedCapture).width * 100))).replace("{n}", String((selectedCapture.capture?.attempts ?? 0) + 1))}`);
+            if (promotable && promotedKind) status.push(`${game.playerFaction === "robots" ? text.promoteReadyRobot : text.promoteReady} · ${xpLabel(promotable)}`);
+            if (unit.kind === "virus") status.push(unit.revealed ? text.virusRevealed : text.virusHidden);
+            if (unit.kind === "virus" && unit.moved && !unit.attacked && cablesAt(game, unit).some((cable) => cable.faction !== unit.faction && !cable.infected)) status.push(text.infectWaiting);
+            if (security > 0) {
+              const distance = nearestVirusDistance(game, unit);
+              status.push(distance !== null ? text.virusDistance.replace("{n}", String(distance)) : security >= 2 ? text.noVirus : virusWarning(game, unit) ? text.virusNear : text.noVirusNear);
+            }
+            if (unit.kind === "chatbot" && unit.stun !== "stunned") status.push(unit.attacked ? text.chatbotSpent : units.some((target) => canAttack(game, unit, target)) ? text.chatbotHint : text.chatbotNoTarget);
+            if (strikeUnit && strikeUnit.stun !== "stunned") status.push(strikeUnit.attacked ? text.strikeSpent : `${text.strikeAim} ${text.strikeHint.replace("{c}", String(Math.round(effectiveAttack(game, strikeUnit))))}`);
+            if (courierUnit) {
+              for (const entry of game.deliveries.filter((delivery) => delivery.unitId === courierUnit.id)) status.push(text.inTransit.replace("{item}", courierText.itemNames[entry.item]));
+              if (courierUnit.item) status.push(`${text.holding.replace("{item}", courierText.itemNames[courierUnit.item])}${throwMode ? ` · ${text.throwHint}` : ""}`);
+            }
+            const roverDanger = Boolean(courierUnit && roversNear(game, courierUnit.faction, courierUnit, game.playerFaction).length > 0 && (orderOpen || game.deliveries.some((entry) => entry.unitId === courierUnit.id)));
+            const rebootCityOnly = canReboot(game, unit) && sabotagedCityAt(game, unit) && !cablesAt(game, unit).some((cable) => cable.faction === unit.faction && cable.infected);
+            const buttons = [
+              selectedCapture && <button type="button" key="capture" className={`context-option capture-action${spent ? "" : " ready"}${game.playerFaction === "robots" ? " robot-action" : ""}${tut("capture")}`}
+                disabled={spent} onClick={() => openCapture(selectedCapture.id, unit.id)}>
+                <span className="capture-action-icon" aria-hidden="true">{game.playerFaction === "robots" ? "−" : "✓"}</span>
+                <strong>{game.playerFaction === "robots" ? text.layoff : text.acceptOffer}</strong>
+              </button>,
+              selectedCoins && <button type="button" key="coins" className="context-option" disabled={spent} onClick={() => send({ type: "COLLECT_COINS", unitId: selectedCoins.unitId })}>
+                <img src="game-art/world/blet-coins.png" alt="" /><strong>{text.collectCoins}</strong><small>+7</small>
+              </button>,
+              promotable && promotedKind && <button type="button" key="promote" className={`context-option promote-action${tut("promote")}`} onClick={() => send({ type: "PROMOTE", unitId: promotable.id })}>
+                <img src={unitPortraitPath({ kind: promotedKind, gender: promotable.gender })} alt="" />
+                <strong>{game.playerFaction === "robots" ? text.firmware : text.promote}</strong><small>{UNIT_DEFINITIONS[promotedKind].maxHp} HP</small>
+              </button>,
+              canInfect(game, unit) && <button type="button" key="infect" className={`context-option sabotage-action ready${tut("infect")}`} onClick={() => send({ type: "INFECT", unitId: unit.id })}>
+                <img src="game-art/world/icon-infect.png" alt="" /><strong>{text.infect}</strong><small>−{Math.round(cableCut(game, game.playerFaction) * 100)}%</small>
+              </button>,
+              canReboot(game, unit) && <button type="button" key="reboot" className={`context-option sabotage-action ready${tut("reboot")}`} onClick={() => send({ type: "REBOOT", unitId: unit.id })}>
+                <img src="game-art/world/icon-reboot.png" alt="" /><strong>{rebootCityOnly ? text.rebootCity : text.reboot}</strong>
+              </button>,
+              security >= 3 && <button type="button" key="security" className={`context-option sabotage-action${tut("security")}`} disabled={!canSecurityCheck(game, unit)}
+                title={text.securityHint} onClick={() => send({ type: "SECURITY_CHECK", unitId: unit.id })}>
+                <img src="game-art/world/icon-virus-warning.png" alt="" /><strong>{text.securityCheck}</strong>
+              </button>,
+              courierUnit?.item && <button type="button" key="throw" className={`context-option sabotage-action${throwMode ? " ready" : ""}${throwMode ? "" : tut("throw")}`} disabled={courierUnit.attacked || !throwTargets(game, courierUnit).length}
+                aria-pressed={throwMode} title={courierText.itemEffects[courierUnit.item]} onClick={() => { setThrowMode((value) => !value); setOrderOpen(false); }}>
                 <img src={`game-art/world/${COURIER_ITEM_ART[courierUnit.item]}`} alt="" /><strong>{courierText.throwLabels[courierUnit.item]}</strong>
-                <small>{courierUnit.attacked ? text.throwSpent : throwTargets(game, courierUnit).length ? courierText.itemEffects[courierUnit.item] : text.noThrowTarget}</small>
-              </button>}
-              <button type="button" className={`context-option sabotage-action${orderOpen ? "" : tut("order")}`} aria-expanded={orderOpen} onClick={() => { setOrderOpen((value) => !value); setThrowMode(false); }}>
-                <img src="game-art/world/icon-courier.png" alt="" /><strong>{text.order}</strong><small>{text.orderTitle}</small>
-              </button>
-            </div>
-            {orderOpen && <div className="context-options courier-options">
-              {DELIVERY_ORDER.map((item) => {
-                const locked = orderLock(item);
-                return <button type="button" key={item} className={`context-option${locked ? " locked-option" : ""}${item === "icedCoffee" ? tut("order") : ""}`} disabled={Boolean(locked) || displayedTokens < DELIVERY_ITEMS[item].cost}
-                  aria-label={`${courierText.itemNames[item]} · ${locked ?? `${DELIVERY_ITEMS[item].cost} ${text.tokens}`} · ${courierText.itemEffects[item]}`} title={courierText.itemEffects[item]}
-                  onClick={() => { send({ type: "ORDER", unitId: courierUnit.id, item }); setOrderOpen(false); }}>
-                  <img src={`game-art/world/${COURIER_ITEM_ART[item]}`} alt="" /><strong>{courierText.itemNames[item]}</strong><small>{locked ?? `${DELIVERY_ITEMS[item].cost} T`}</small>
-                </button>;
-              })}
-            </div>}
-          </div>}
+              </button>,
+              courierUnit && <button type="button" key="order" className={`context-option sabotage-action${orderOpen ? "" : tut("order")}`} aria-expanded={orderOpen} title={text.orderTitle} onClick={() => { setOrderOpen((value) => !value); setThrowMode(false); }}>
+                <img src="game-art/world/icon-courier.png" alt="" /><strong>{text.order}</strong>
+              </button>,
+            ].filter(Boolean);
+            if (!status.length && !buttons.length) return null;
+            return <div className="context-actions unit-actions" role="status">
+              {status.length > 0 && <div className={`context-title${unit.stun === "stunned" ? " stun-line" : ""}`}>{status.join(" · ")}</div>}
+              {roverDanger && <div className="context-title rover-warning">{text.roverWarning}</div>}
+              {buttons.length > 0 && <div className="context-options">{buttons}</div>}
+              {courierUnit && orderOpen && <div className="context-options courier-options">
+                {DELIVERY_ORDER.map((item) => {
+                  const locked = orderLock(item);
+                  return <button type="button" key={item} className={`context-option${locked ? " locked-option" : ""}${item === "icedCoffee" ? tut("order") : ""}`} disabled={Boolean(locked) || displayedTokens < DELIVERY_ITEMS[item].cost}
+                    aria-label={`${courierText.itemNames[item]} · ${locked ?? `${DELIVERY_ITEMS[item].cost} ${text.tokens}`} · ${courierText.itemEffects[item]}`} title={courierText.itemEffects[item]}
+                    onClick={() => { send({ type: "ORDER", unitId: courierUnit.id, item }); setOrderOpen(false); }}>
+                    <img src={`game-art/world/${COURIER_ITEM_ART[item]}`} alt="" /><strong>{courierText.itemNames[item]}</strong><small>{locked ?? `${DELIVERY_ITEMS[item].cost} T`}</small>
+                  </button>;
+                })}
+              </div>}
+            </div>;
+          })()}
           {!selectedUnit && !resourceCity && !selectedResource && inspectedTile && (inspectedTile.explored || revealMap) && (inspectedBase || (inspectedTile.poi && !inspectedTile.poiClaimed) || inspectedEnemy) && <div className="context-actions" aria-label={inspectedBase ? (inspectedBase.owner ? text.enemyCompany : text.startupTitle) : inspectedEnemy ? text.opponent : inspectedTile.poi === "treasury" ? text.treasureTitle : text.coffeeTitle}>
             {inspectedEnemy && <div className="context-title">{inspectedEnemy.name[language]} · {unitName(inspectedEnemy.kind)} · {inspectedEnemy.hp}/{UNIT_DEFINITIONS[inspectedEnemy.kind].maxHp} HP{inspectedEnemy.stun === "stunned" ? ` · ${text.stunnedShort}` : ""}</div>}
             {inspectedEnemy?.kind === "rover" && <div className="context-title">{text.roverZoneHint}</div>}

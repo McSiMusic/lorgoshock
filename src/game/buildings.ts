@@ -17,12 +17,12 @@ export const BUILDING_FOOTPRINTS: Record<BuildingKind, Footprint> = {
   coffee: { left: 5, right: 213, sidesY: 192, frontX: 109, frontY: 250 },
   // Trees grow from the tile centre: the "foundation" centre is the middle of the trunks' roots (measured on the
   // brown trunk pixels), not of the canopy. The front point only sets the scale (a cluster half a tile wide).
-  forest: { left: 142, right: 892, sidesY: 950, frontX: 517, frontY: 1350 },
+  forest: { left: -4, right: 352, sidesY: 449, frontX: 174, frontY: 639 },
   // Stumps keep the forest's scale (same canvas, drawn to the trees' size), centred on their own roots.
-  stumps: { left: 165, right: 915, sidesY: 915, frontX: 540, frontY: 1315 },
+  stumps: { left: -59, right: 524, sidesY: 236, frontX: 233, frontY: 547 },
   mountain: { left: 7, right: 432, sidesY: 267, frontX: 222, frontY: 377 },
   hike: { left: 24, right: 420, sidesY: 275, frontX: 223, frontY: 377 },
-  quarry: { left: 10, right: 1230, sidesY: 747, frontX: 635, frontY: 1077 },
+  quarry: { left: 2, right: 510, sidesY: 309, frontX: 262, frontY: 447 },
 };
 
 export function buildingKind(base: Base): Exclude<BuildingKind, "coffee" | TerrainKind> {

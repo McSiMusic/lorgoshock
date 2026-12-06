@@ -7,7 +7,7 @@ import { createGame } from "./rules";
 const sizes = {
   garage: [512, 474], human1: [512, 414], human2: [449, 512], human3: [227, 512],
   robot1: [512, 461], robot2: [455, 512], robot3: [229, 512], coffee: [256, 256],
-  forest: [1405, 1120], stumps: [1405, 1120], mountain: [512, 384], hike: [512, 384], quarry: [1448, 1086],
+  forest: [361, 512], stumps: [512, 395], mountain: [512, 384], hike: [512, 384], quarry: [512, 449],
 } as const;
 const files = {
   garage: "city-garage", human1: "city-human-1", human2: "city-human-2", human3: "city-human-3",

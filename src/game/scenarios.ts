@@ -67,7 +67,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "reveal",
     title: { ru: "Проверка безопасности (волна)", en: "Security audit (scan wave)" },
-    hint: { ru: "Выбери Сеньора и нажми «Проверка безопасности»: волна пройдёт радиус 3 и раскроет два спрятанных вируса.", en: "Select the Senior and press Security audit: the wave sweeps radius 3 and exposes two hidden viruses." },
+    hint: { ru: "Выбери Сеньора и нажми «Проверка»: волна пройдёт радиус 3 и раскроет два спрятанных вируса.", en: "Select the Senior and press Audit: the wave sweeps radius 3 and exposes two hidden viruses." },
     create: () => board("reveal", "lorgoshki", OPEN, HOMES, [
       { id: "p1", faction: "lorgoshki", kind: "senior", at: { x: 3, y: 4 }, home: 0 },
       { id: "v1", faction: "robots", kind: "virus", at: { x: 5, y: 3 }, home: 1 },
@@ -178,7 +178,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "cable",
     title: { ru: "Заражённый кабель: короткое замыкание (за Роботов)", en: "Infected cable: short circuit (as Robots)" },
-    hint: { ru: "Двое Лоргошков застряли на созвоне с Чат-ботом прямо на своём кабеле. Выбери вирус и нажми «Заразить кабель»: всех на кабеле сразу ударит током (−5 HP). Заверши ход — они всё ещё на созвоне, и в начале твоего хода их ударит снова.", en: "Two Lorgoshki are stuck on a call with the Chatbot right on their cable. Select the virus and press Infect cable: everyone on the cable gets a shock right away (−5 HP). End the turn: they are still on the call, and at the start of your turn it zaps them again." },
+    hint: { ru: "Двое Лоргошков застряли на созвоне с Чат-ботом прямо на своём кабеле. Выбери вирус и нажми «Заразить»: всех на кабеле сразу ударит током (−5 HP). Заверши ход — они всё ещё на созвоне, и в начале твоего хода их ударит снова.", en: "Two Lorgoshki are stuck on a call with the Chatbot right on their cable. Select the virus and press Infect: everyone on the cable gets a shock right away (−5 HP). End the turn: they are still on the call, and at the start of your turn it zaps them again." },
     create: () => {
       const state = board("cable", "robots", OPEN, [{ at: { x: 6, y: 1 }, owner: "robots", rank: 2 }, { at: { x: 1, y: 6 }, owner: "lorgoshki", rank: 2 }, { at: { x: 1, y: 1 }, owner: "lorgoshki", rank: 1 }], [
         { id: "p1", faction: "robots", kind: "virus", at: { x: 1, y: 3 }, home: 0 },

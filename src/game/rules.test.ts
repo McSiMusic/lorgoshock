@@ -563,12 +563,12 @@ describe("game rules", () => {
     expect(screenToTile(grid, { x: 0, y: 0 })).toBeNull();
   });
 
-  it("starts farther out on mobile while preserving desktop scale", () => {
+  it("starts close on mobile (a tile about 120 px wide) while preserving desktop scale", () => {
     const grid = createIsometricGrid(360, 500, 16);
     const zoom = initialMapZoom(grid, true);
-    expect(grid.tileWidth * 2 * zoom).toBeCloseTo(90);
+    expect(grid.tileWidth * 2 * zoom).toBeCloseTo(120);
     const largeGrid = createIsometricGrid(390, 600, 32);
-    expect(largeGrid.tileWidth * 2 * initialMapZoom(largeGrid, true)).toBeCloseTo(90);
+    expect(largeGrid.tileWidth * 2 * initialMapZoom(largeGrid, true)).toBeCloseTo(120);
     expect(initialMapZoom(grid, false)).toBe(1.35);
   });
 

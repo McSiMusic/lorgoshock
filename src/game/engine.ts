@@ -522,6 +522,13 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
     if (unit.faction === game.playerFaction) {
       logEvent(game, `${unit.name.ru} заказывает ${ITEM_NAMES[item].ru} (−${cost} токенов): курьер приедет на следующем ходу.`,
         `${unit.name.en} orders ${ITEM_NAMES[item].en} (−${cost} tokens): the courier arrives next turn.`);
+    } else if (isUnitVisibleTo(game, game.playerFaction, unit)) {
+      // The Robots player hears about the order (not what was ordered): a rover within 2 tiles intercepts it.
+      notify(`${unit.name.ru} что-то заказал${unit.gender === "female" ? "а" : ""}: курьер приедет на следующем ходу. Ровер в радиусе 2 перехватит заказ.`,
+        `${unit.name.en} ordered something: the courier arrives next turn. A rover within 2 tiles intercepts it.`);
+    } else {
+      notify("Лоргошки что-то заказали: курьер уже в пути. Ровер в радиусе 2 от получателя перехватит заказ.",
+        "The Lorgoshki ordered something: a courier is on the way. A rover within 2 tiles of the recipient intercepts it.");
     }
   }
 

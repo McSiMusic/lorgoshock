@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Application, Assets, BitmapText, Container, Graphics, Sprite, Text, Texture } from "pixi.js";
+import { Application, Assets, BitmapText, Container, Graphics, Sprite, Text, Texture, TilingSprite } from "pixi.js";
 import { OutlineFilter } from "pixi-filters";
 import { createIsometricGrid, fleePosition, initialMapZoom, screenToTile, tileCenter } from "../game/isometric";
 import { buildingKind, buildingLayout, type TerrainKind } from "../game/buildings";
@@ -16,6 +16,8 @@ export type MapOverlay = {
   roverZones?: boolean;
   /** The selected rover's own interception zone (tiles within ROVER_RADIUS). */
   roverZoneAround?: { x: number; y: number };
+  /** The rover is the player's own: a pale outline instead of a red fill. */
+  roverZoneFaint?: boolean;
   throwTargets?: Array<{ x: number; y: number }>;
   strikeRange?: Array<{ x: number; y: number }>;
   strikeZone?: { center: { x: number; y: number }; cells: Array<{ x: number; y: number }> };
@@ -73,14 +75,12 @@ const PROMOTE_ICONS: Partial<Record<UnitKind, "promoteMiddle" | "promoteSenior" 
 };
 
 /**
- * Badges over units (actions, statuses, items) are sized in tiles and grow with the map. On a desktop (a mouse and a
- * wide screen) the map is big and nothing needs a finger-sized target, so they are drawn at half size.
+ * Badges over units (actions, statuses, items) are sized in tiles and grow with the map, at half the finger size on
+ * every screen (full size they covered the units). Taps still get a finger-sized area: see BADGE_TAP_RADIUS.
  */
-let badgeScale = 1;
-function updateBadgeScale(screenWidth: number): void {
-  const mouse = typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: fine)").matches);
-  badgeScale = mouse && screenWidth >= 900 ? 0.5 : 1;
-}
+const badgeScale = 0.5;
+/** Half the side of a badge's tap area in screen pixels, however small the badge is drawn. */
+const BADGE_TAP_RADIUS = 22;
 
 /** Player units with a ready cable action (infect / reboot): its icon is tappable. */
 function cableActionUnits(game: GameState): Array<{ unit: Unit; action: "INFECT" | "REBOOT" }> {
@@ -126,7 +126,8 @@ function unitBadges(game: GameState, revealMap: boolean, attacker?: Unit): Map<s
         tap: own && ready && !unit.moved && !unit.attacked ? { type: "capture", baseId: base.id, unitId: unit.id } : undefined,
       });
     }
-    if (own) {
+    // Orders and items in hand show over own units and over visible enemies (the Robots see a courier is coming).
+    if (own || revealMap || isUnitVisibleTo(game, game.playerFaction, unit)) {
       const pending = game.deliveries.some((entry) => entry.unitId === unit.id);
       if (unit.item) add(unit.id, { texture: ITEM_ICONS[unit.item] });
       else if (pending) add(unit.id, { texture: "iconCourier", alpha: 0.75 });
@@ -185,14 +186,17 @@ function drawCables(root: Container, grid: ReturnType<typeof createIsometricGrid
       if (!known(from) || !known(to)) continue;
       const a = tileCenter(grid, from.x, from.y), b = tileCenter(grid, to.x, to.y);
       const length = Math.hypot(b.x - a.x, b.y - a.y);
-      const strip = new Sprite(texture);
+      // The PNG is cropped to the cable body, so its height is the cable's visible thickness. The strip is tiled at one
+      // uniform scale instead of squashing the long texture ~10× along the cable: squashing blurred it (mipmaps pick
+      // the level by the stronger squash), most visibly on phones.
+      const thickness = Math.max(4, grid.tileHeight * 0.6);
+      const scale = thickness / texture.height;
+      // A little overlap so the joints at tile centres do not show gaps.
+      const strip = new TilingSprite({ texture, width: length * 1.08, height: thickness });
+      strip.tileScale.set(scale);
       strip.anchor.set(0.5);
       strip.position.set((a.x + b.x) / 2, (a.y + b.y) / 2);
       strip.rotation = Math.atan2(b.y - a.y, b.x - a.x);
-      // A little overlap so the joints at tile centres do not show gaps.
-      strip.width = length * 1.08;
-      // The PNG is cropped to the cable body, so this is the cable's visible thickness.
-      strip.height = Math.max(4, grid.tileHeight * 0.6);
       root.addChild(strip);
     }
   }
@@ -273,7 +277,9 @@ let whiteOutline: OutlineFilter | undefined;
 function outline(): OutlineFilter {
   if (!whiteOutline) {
     whiteOutline = new OutlineFilter({ thickness: 2, color: 0xffffff, alpha: 0.9, quality: 0.2 });
-    whiteOutline.resolution = Math.max(2, (window.devicePixelRatio || 1) * 2);
+    // Every outlined sprite is an extra render pass at this resolution, every frame of an animation. It used to be
+    // twice the screen density (×6 on a 3× phone): phones ran out of video memory and the map went white.
+    whiteOutline.resolution = Math.min(2, window.devicePixelRatio || 1);
   }
   return whiteOutline;
 }
@@ -422,14 +428,12 @@ function drawTileDetails(
     sprite.scale.set(layout.scale);
     if (tile.terrain === "forest") groundShadow(root, x, y, width * (kind === "forest" ? 0.6 : 0.5), height * (kind === "forest" ? 0.5 : 0.42));
     if (tile.terrain === "forest" && variant) sprite.scale.x *= -1;
-    if (highlighted) sprite.filters = [outline()];
     root.addChild(sprite);
   }
   if (tile.geese && !tile.poiClaimed) {
     groundShadow(root, x, y + height * 0.05, width * 0.4, height * 0.3);
     const geese = addWorldSprite(root, art.geese, x, y, width * 0.85, height * 1.55);
     geese.anchor.y = 185 / 256;
-    if (highlighted) geese.filters = [outline()];
   }
   if (tile.terrain === "water" && tile.poiClaimed && !tile.bridge && (tile.harvestedBy ?? game.playerFaction) === "lorgoshki") {
     addWorldSprite(root, art.workationFloats, x, y + height * 0.6, width * 1.8, height * 1.7);
@@ -458,10 +462,11 @@ function drawTileDetails(
       addWorldSprite(root, art.treasury, x, y + height * 0.42, width * 0.8, height * 1.2);
     }
   }
-  if (highlighted && tile.terrain === "water") {
-    const waterOutline = new Graphics();
-    waterOutline.poly(diamond(x, y, width * 0.95, height * 0.95)).stroke({ color: 0xffffff, width: 1.5, alpha: 0.9 });
-    root.addChild(waterOutline);
+  // A resource in reach: a white tile outline (an outline filter per tree or goose is a render pass each frame).
+  if (highlighted) {
+    const tileOutline = new Graphics();
+    tileOutline.poly(diamond(x, y, width * 0.95, height * 0.95)).stroke({ color: 0xffffff, width: 1.5, alpha: 0.9 });
+    root.addChild(tileOutline);
   }
 }
 
@@ -908,7 +913,6 @@ function drawLatest(
   root.position.set(app.screen.width / 2 + pan.x, app.screen.height / 2 + pan.y);
   root.scale.set(zoom);
   const grid = createIsometricGrid(app.screen.width, app.screen.height, game.size);
-  updateBadgeScale(app.screen.width);
   const city = game.bases.find((base) => base.id === selectedCityId && base.owner !== null);
   if (city) {
     const outline = new Graphics();
@@ -945,8 +949,9 @@ function drawLatest(
     for (const tile of game.tiles) {
       if (!rovers.some((rover) => gridDistance(rover, tile) <= ROVER_RADIUS)) continue;
       const { x, y } = tileCenter(grid, tile.x, tile.y);
-      polygon(zone, diamond(x, y, grid.tileWidth * 0.9, grid.tileHeight * 0.9), 0xff2a3a, 0.5);
-      zone.poly(diamond(x, y, grid.tileWidth * 0.9, grid.tileHeight * 0.9)).stroke({ color: 0xff8a8a, width: 1.5 / zoom, alpha: 0.9 });
+      const faint = overlay.roverZoneFaint && !overlay.roverZones;
+      polygon(zone, diamond(x, y, grid.tileWidth * 0.9, grid.tileHeight * 0.9), faint ? 0xff8a5a : 0xff2a3a, faint ? 0.14 : 0.5);
+      zone.poly(diamond(x, y, grid.tileWidth * 0.9, grid.tileHeight * 0.9)).stroke({ color: 0xff8a8a, width: 1.5 / zoom, alpha: faint ? 0.45 : 0.9 });
     }
     root.addChild(zone);
   }
@@ -1050,30 +1055,6 @@ function drawLatest(
       floatingIcons.push({ sprite: icon, y: iconY, phase: (base.x * 11 + base.y * 5 + index) * 0.3, amplitude: 2 / zoom });
     });
   }
-  // Badges over units: one row right above each unit's head (actions first, then statuses).
-  const badges = unitBadges(game, revealMap, playerUnit ?? undefined);
-  for (const unit of game.units) {
-    const list = badges.get(unit.id);
-    if (!list?.length || struck.has(unit.id)) continue;
-    // A badge never tells more than the unit itself: an enemy the player cannot see shows none.
-    if (!revealMap && unit.faction !== game.playerFaction && !isUnitVisibleTo(game, game.playerFaction, unit)
-      && !list.some((badge) => badge.texture.startsWith("capture"))) continue;
-    const frames = badgeFrames(grid, game, unit, list.length, animatedPositions.get(unit.id));
-    const phase = (unit.x * 13 + unit.y * 7) * 0.21;
-    list.forEach((badge, index) => {
-      const frame = frames[index];
-      const icon = addWorldSprite(root, art[badge.texture], frame.x, frame.y, frame.size, frame.size, badge.alpha ?? 1);
-      if (badge.tap) icon.filters = [outline()];
-      if (badge.pulse) floatingIcons.push({ sprite: icon, y: frame.y, phase, amplitude: 0, animate: (now) => { icon.alpha = 0.55 + Math.sin(now / 300) * 0.2; } });
-      else floatingIcons.push({ sprite: icon, y: frame.y, phase, amplitude: 2.5 / zoom });
-      if (badge.label) {
-        const label = new Text({ text: badge.label, style: { fontFamily: "monospace", fontWeight: "700", fontSize: Math.max(9, frame.size * 0.55), fill: 0xfff3a0, stroke: { color: 0x111820, width: 3 } } });
-        label.anchor.set(0, 1);
-        label.position.set(frame.x + frame.size * 0.3, frame.y - frame.size * 0.55);
-        root.addChild(label);
-      }
-    });
-  }
   const selectedInCombat = Boolean(selectedUnitId && fighting.has(selectedUnitId));
   if (combat && !selectedInCombat) for (const event of combat.group) drawCombat(root, grid, game, art, event, combat.progress);
   for (const base of game.bases) {
@@ -1104,6 +1085,31 @@ function drawLatest(
     drawUnit(root, grid, playerUnit, game, art, false, animatedPositions.get(playerUnit.id), revealMap);
   }
   if (combat && selectedInCombat) for (const event of combat.group) drawCombat(root, grid, game, art, event, combat.progress);
+  // Badges over units, after every unit (the selected one too), so no unit covers someone's badge: one row right
+  // above each unit's head (actions first, then statuses).
+  const badges = unitBadges(game, revealMap, playerUnit ?? undefined);
+  for (const unit of game.units) {
+    const list = badges.get(unit.id);
+    if (!list?.length || struck.has(unit.id)) continue;
+    // A badge never tells more than the unit itself: an enemy the player cannot see shows none.
+    if (!revealMap && unit.faction !== game.playerFaction && !isUnitVisibleTo(game, game.playerFaction, unit)
+      && !list.some((badge) => badge.texture.startsWith("capture"))) continue;
+    const frames = badgeFrames(grid, game, unit, list.length, animatedPositions.get(unit.id));
+    const phase = (unit.x * 13 + unit.y * 7) * 0.21;
+    list.forEach((badge, index) => {
+      const frame = frames[index];
+      const icon = addWorldSprite(root, art[badge.texture], frame.x, frame.y, frame.size, frame.size, badge.alpha ?? 1);
+      if (badge.tap) icon.filters = [outline()];
+      if (badge.pulse) floatingIcons.push({ sprite: icon, y: frame.y, phase, amplitude: 0, animate: (now) => { icon.alpha = 0.55 + Math.sin(now / 300) * 0.2; } });
+      else floatingIcons.push({ sprite: icon, y: frame.y, phase, amplitude: 2.5 / zoom });
+      if (badge.label) {
+        const label = new Text({ text: badge.label, style: { fontFamily: "monospace", fontWeight: "700", fontSize: Math.max(9, frame.size * 0.55), fill: 0xfff3a0, stroke: { color: 0x111820, width: 3 } } });
+        label.anchor.set(0, 1);
+        label.position.set(frame.x + frame.size * 0.3, frame.y - frame.size * 0.55);
+        root.addChild(label);
+      }
+    });
+  }
   for (const [index, started] of fogReveals) {
     const elapsed = performance.now() - started;
     if (elapsed >= FOG_REVEAL_DURATION) {
@@ -1122,7 +1128,11 @@ function drawLatest(
   for (const courier of couriers) drawCourier(root, grid, game, art, courier, performance.now());
   for (const pulse of pulses) drawPulse(root, grid, game, art, pulse, performance.now(), zoom);
   for (const heal of heals) drawHeal(root, grid, game, art, heal, performance.now(), zoom, revealMap);
-  if (overlay.tutorialTile) drawTutorialPointer(root, grid, overlay.tutorialTile, floatingIcons, zoom);
+  if (overlay.tutorialTile) {
+    const target = overlay.tutorialTile;
+    const below = game.units.some((unit) => unit.x === target.x && unit.y === target.y && Boolean(badges.get(unit.id)?.length));
+    drawTutorialPointer(root, grid, target, floatingIcons, zoom, below);
+  }
 }
 
 /**
@@ -1300,18 +1310,23 @@ function drawShock(root: Container, grid: ReturnType<typeof createIsometricGrid>
 }
 
 /** Tutorial pointer: a bright outline on the tile and an arrow above it, drawn over buildings and units. */
-function drawTutorialPointer(root: Container, grid: ReturnType<typeof createIsometricGrid>, tile: { x: number; y: number }, floatingIcons: FloatingIcon[], zoom: number): void {
+/**
+ * The coach's pointer: a yellow ring on the tile and a slim arrow. The arrow comes from above, or from below the tile
+ * (pointing up) when a unit there has badges, so it never covers the badge the player is told to tap.
+ */
+function drawTutorialPointer(root: Container, grid: ReturnType<typeof createIsometricGrid>, tile: { x: number; y: number }, floatingIcons: FloatingIcon[], zoom: number, below = false): void {
   const { x, y } = tileCenter(grid, tile.x, tile.y);
   const ring = new Graphics();
   ring.poly(diamond(x, y, grid.tileWidth, grid.tileHeight)).stroke({ color: 0x1b1206, width: 7 / zoom, alpha: 0.55 });
   ring.poly(diamond(x, y, grid.tileWidth, grid.tileHeight)).stroke({ color: 0xffd23f, width: 3.5 / zoom, alpha: 1 });
   root.addChild(ring);
   const size = Math.max(14 / zoom, Math.min(grid.tileWidth * 0.45, 34 / zoom));
-  const arrowY = y - grid.tileHeight * 2.1;
+  const arrowY = below ? y + grid.tileHeight * 1.15 : y - grid.tileHeight * 2.1;
   const arrow = new Graphics();
-  arrow.poly([-size * 0.5, -size, size * 0.5, -size, size * 0.5, -size * 0.45, size * 0.9, -size * 0.45, 0, 0, -size * 0.9, -size * 0.45, -size * 0.5, -size * 0.45])
+  arrow.poly([-size * 0.2, -size, size * 0.2, -size, size * 0.2, -size * 0.45, size * 0.48, -size * 0.45, 0, 0, -size * 0.48, -size * 0.45, -size * 0.2, -size * 0.45])
     .fill({ color: 0xffd23f }).stroke({ color: 0x1b1206, width: 2.5 / zoom });
   arrow.position.set(x, arrowY);
+  if (below) arrow.rotation = Math.PI;
   root.addChild(arrow);
   floatingIcons.push({ sprite: arrow, y: arrowY, phase: 0, amplitude: 6 / zoom });
 }
@@ -1626,8 +1641,9 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
         const frames = badgeFrames(grid, currentGame, unit, list.length);
         list.forEach((badge, index) => {
           const frame = frames[index];
-          if (badge.tap && Math.abs(unscaledPoint.x - frame.x) <= frame.size * 0.6
-            && unscaledPoint.y >= frame.y - frame.size * 1.1 && unscaledPoint.y <= frame.y + frame.size * 0.1) tapped = badge.tap;
+          const reach = Math.max(frame.size * 0.6, BADGE_TAP_RADIUS / zoomRef.current);
+          const middle = frame.y - frame.size / 2;
+          if (badge.tap && Math.abs(unscaledPoint.x - frame.x) <= reach && Math.abs(unscaledPoint.y - middle) <= reach) tapped = badge.tap;
         });
         if (tapped) break;
       }
@@ -1793,7 +1809,8 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
       await app.init({
         resizeTo: host,
         backgroundAlpha: 0,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        // Phones draw at 1.5× at most: a 3× screen at full density is 4× the pixels for little visible gain.
+        resolution: Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2),
         antialias: true,
         autoDensity: true,
       });

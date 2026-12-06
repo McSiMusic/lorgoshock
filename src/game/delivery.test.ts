@@ -234,6 +234,40 @@ describe("rover", () => {
   });
 });
 
+describe("the Robots hear about orders", () => {
+  it("logs a Lorgoshki order for the Robots player without naming the item; a hidden recipient stays anonymous", () => {
+    const { game, lorgo } = board("robots");
+    lorgo.name = { ru: "Аня", en: "Anya" };
+    lorgo.gender = "female";
+    const seen = ok(game, { type: "ORDER", unitId: lorgo.id, item: "icedCoffee" });
+    expect(seen.logs[0].ru).toContain("Аня что-то заказала");
+    expect(seen.logs[0].en).toContain("Anya ordered something");
+    expect(seen.logs[0].en).not.toMatch(/coffee|latte/i);
+
+    const { game: fog, lorgo: hidden } = board("robots");
+    hidden.name = { ru: "Аня", en: "Anya" };
+    for (const tile of fog.tiles) Object.assign(tile, { visible: false, explored: false });
+    const unseen = ok(fog, { type: "ORDER", unitId: hidden.id, item: "icedCoffee" });
+    expect(unseen.logs[0].en).toContain("The Lorgoshki ordered something");
+    expect(unseen.logs[0].en).not.toContain("Anya");
+    expect(checkInvariants(unseen)).toEqual([]);
+  });
+
+  it("a robot rover heads for a seen enemy who is waiting for a courier", () => {
+    const { game, lorgo, robot } = board("lorgoshki");
+    game.activeFaction = "robots";
+    game.tokens.robots = 0;
+    robot.hp = 1; // keep the worker out of the way: it only retreats
+    const rover = addUnit(game, "robots", "rover", 11, 8);
+    const waiting = addUnit(game, "lorgoshki", "junior", 14, 8);
+    Object.assign(lorgo, { x: 8, y: 8 });
+    game.deliveries.push({ id: 1, unitId: waiting.id, item: "icedCoffee", cost: 3, arriveTurn: game.turn + 1 });
+    revealForBot(game);
+    const move = runAiTurn(game, "robots", { autoAcknowledgeProgress: true }).commands.find((command) => command.type === "MOVE" && command.unitId === rover.id);
+    expect(move).toMatchObject({ x: 12 });
+  });
+});
+
 describe("save", () => {
   it("round-trips deliveries, held items and company effects", () => {
     const { game, lorgo } = board();

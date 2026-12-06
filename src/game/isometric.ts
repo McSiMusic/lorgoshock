@@ -23,7 +23,8 @@ export function createIsometricGrid(width: number, height: number, size: number)
 
 export function initialMapZoom(grid: IsometricGrid, mobile: boolean): number {
   if (!mobile) return 1.35;
-  return Math.min(16, Math.max(1.1, 90 / (grid.tileWidth * 2)));
+  // A phone starts close: a tile about 120 CSS px wide, so units and badges read without pinching.
+  return Math.min(16, Math.max(1.1, 120 / (grid.tileWidth * 2)));
 }
 
 export function fleePosition(attacker: Point, defender: Point, size: number, progress: number): Point {
