@@ -245,7 +245,7 @@ describe("infection and reboot", () => {
     expect(again.cables.find((entry) => entry.id === cable.id)?.infected?.faction).toBe("robots");
   });
 
-  it("StarLinkedIn 3: enemy units on infected cable tiles take 2 damage when the robots' turn starts", () => {
+  it("StarLinkedIn 3: enemy units on infected cable tiles take 5 damage when the robots' turn starts", () => {
     const { game, mine } = board("lorgoshki");
     const cable = cablesOf(game, "lorgoshki")[0];
     cable.infected = { faction: "robots", turn: 1 };
@@ -253,7 +253,7 @@ describe("infection and reboot", () => {
     game.tech.robots[1] = 2;
     expect(unit(ok(game, { type: "END_TURN" }), mine.id).hp).toBe(UNIT_DEFINITIONS.junior.maxHp);
     game.tech.robots[1] = 3;
-    expect(unit(ok(game, { type: "END_TURN" }), mine.id).hp).toBe(UNIT_DEFINITIONS.junior.maxHp - 2);
+    expect(unit(ok(game, { type: "END_TURN" }), mine.id).hp).toBe(UNIT_DEFINITIONS.junior.maxHp - 5);
   });
 });
 

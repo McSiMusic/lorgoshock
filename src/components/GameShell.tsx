@@ -7,7 +7,7 @@ import { COMBAT_DURATION, RESOURCE_DURATION, TRANSFORMATION_DURATION } from "../
 import { LEGACY_SAVE_KEYS, SAVE_KEY, savedGameSchema } from "../game/save";
 import { SCENARIOS, createScenario, type ScenarioId } from "../game/scenarios";
 import { TECHNOLOGIES } from "../game/technologies";
-import { captureBonusZone, captureExtremes, captureZone, canStrikeAt, strikeArea, strikePreview, strikeTargets, attackRange, bridgeAxis, cableCut, cablesAt, canAttack, canThrowAt, orderBlocker, roversNear, sabotagedCityAt, throwTargets, isDeliveryUnlocked, canHarvest, canInfect, canMoveTo, canPromote, canReboot, canSecurityCheck, cityCapacity, cityIncome, cityOccupancy, effectiveAttack, hasUnitAction, healingAmount, hireCost, incomeCut, isExplored, isUnitUnlocked, isUnitVisibleTo, nearestVirusDistance, nextGrade, securityLevel, virusWarning, xpToPromote, progressToNextRank, resourceCity as findResourceCity, resourceCost, resourceProgress } from "../game/rules";
+import { captureBonusZone, captureExtremes, captureZone, canStrikeAt, strikeTargets, attackRange, bridgeAxis, cableCut, cablesAt, canAttack, canThrowAt, orderBlocker, roversNear, sabotagedCityAt, throwTargets, isDeliveryUnlocked, canHarvest, canInfect, canMoveTo, canPromote, canReboot, canSecurityCheck, cityCapacity, cityIncome, cityOccupancy, effectiveAttack, hasUnitAction, healingAmount, hireCost, incomeCut, isExplored, isUnitUnlocked, isUnitVisibleTo, nearestVirusDistance, nextGrade, securityLevel, virusWarning, xpToPromote, progressToNextRank, resourceCity as findResourceCity, resourceCost, resourceProgress } from "../game/rules";
 import { unitPortraitPath } from "../game/unitArt";
 import { makeStore, resetState, setError, syncState, type AppDispatch, type RootState } from "../state/store";
 import MapView from "./MapView";
@@ -129,9 +129,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     chatbotHint: "Tap a highlighted enemy within 2 tiles: it skips its next turn. No damage, no counterattack.",
     chatbotNoTarget: "Nobody to call within 2 tiles (a stunned or just recovered unit doesn't pick up).", chatbotSpent: "The line is busy: the chatbot already called this turn.",
     strikeHint: "3×3 zone: centre up to −{c}, edge less, −1 XP each.",
-    strikeAim: "Red tiles are in reach: tap one to aim, fog included.", strikeSpent: "Already released this turn",
-    strikeConfirm: "Tap the same tile again to strike.", strikeFog: "Nobody visible in the zone — someone may be hiding in the fog.",
-    strikeTargets: "In the zone: {list}.",
+    strikeAim: "Red tiles are in reach: tap one to strike there, fog included.", strikeSpent: "Already released this turn",
     socialTitle: "Social networks",
     captureTitle: "Sell yourself",
     captureText: "A takeover is now a quick test: stop the pointer in the green zone. Miss, and you hear \"We'll call you back\": the unit stays, the action is spent, and next turn the zone is wider. Bigger companies have narrower zones. Stop on the thin gold strip at the zone's edge for +2 tokens.",
@@ -221,9 +219,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     chatbotHint: "Нажми на подсвеченного врага в радиусе 2: он пропустит следующий ход. Без урона и без ответного удара.",
     chatbotNoTarget: "В радиусе 2 некому дозвониться (оглушённый или только пришедший в себя не берёт трубку).", chatbotSpent: "Линия занята: чат-бот уже звонил в этот ход.",
     strikeHint: "Зона 3×3: в центре до −{c}, по краю меньше, −1 опыт каждому.",
-    strikeAim: "Красные клетки — в зоне удара: нажми, чтобы прицелиться, туман тоже можно.", strikeSpent: "Уже выпущен в этот ход",
-    strikeConfirm: "Нажми на ту же клетку ещё раз, чтобы ударить.", strikeFog: "В зоне никого не видно — в тумане может кто-то прятаться.",
-    strikeTargets: "В зоне: {list}.",
+    strikeAim: "Красные клетки — в зоне удара: нажми на клетку, и удар полетит туда (в туман тоже можно).", strikeSpent: "Уже выпущен в этот ход",
     socialTitle: "Соцсети",
     captureTitle: "Продай себя",
     captureText: "Захват — это теперь короткий тест: останови указатель в зелёной зоне. Промах — «Мы вам перезвоним»: юнит остаётся, действие потрачено, а в следующий ход зона шире. Чем крупнее компания, тем уже зона. Тонкая золотая полоска у края зоны — ещё +2 токена.",
@@ -288,7 +284,6 @@ function GameApp() {
   const [pulseEvents, setPulseEvents] = useState<PulseEvent[]>([]);
   const [orderOpen, setOrderOpen] = useState(false);
   const [throwMode, setThrowMode] = useState(false);
-  const [pendingStrike, setPendingStrike] = useState<{ x: number; y: number } | null>(null);
   const [focusTarget, setFocusTarget] = useState<{ id: number; x: number; y: number } | null>(null);
   const [replaying, setReplaying] = useState(false);
   const replayingRef = useRef(false);
@@ -765,7 +760,7 @@ function GameApp() {
     }
   }, [pendingIntro, firstExperience, firstCable, firstDelivery, firstSocial, firstCapture, welcome, intro, game?.tutorial, game?.debugScenario]);
   // A new selection closes the order card and leaves throw targeting.
-  useEffect(() => { setOrderOpen(false); setThrowMode(false); setPendingStrike(null); }, [selectedId]);
+  useEffect(() => { setOrderOpen(false); setThrowMode(false); }, [selectedId]);
   const courierUnit = game && selectedUnit && game.playerFaction === "lorgoshki" && selectedUnit.faction === game.playerFaction && selectedUnit.kind !== "virus" ? selectedUnit : undefined;
   const courierTargets = useMemo(() => (game && courierUnit && throwMode ? throwTargets(game, courierUnit) : []), [game, courierUnit, throwMode]);
   const strikeUnit = game && selectedUnit && selectedUnit.faction === game.playerFaction && selectedUnit.kind === "framework" ? selectedUnit : undefined;
@@ -773,7 +768,6 @@ function GameApp() {
   const strikeReady = Boolean(game && strikeUnit && !strikeUnit.attacked && strikeUnit.stun !== "stunned" && game.status === "running" && game.activeFaction === game.playerFaction);
   // Tiles it can also walk to keep the move highlight: a tap there moves (strike next to you by tapping the enemy).
   const strikeRange = useMemo(() => (game && strikeUnit && strikeReady ? strikeTargets(game, strikeUnit).filter((tile) => !canMoveTo(game, strikeUnit, tile)) : []), [game, strikeUnit, strikeReady]);
-  const strikeZone = useMemo(() => (game && strikeReady && pendingStrike ? { center: pendingStrike, cells: strikeArea(game, pendingStrike) } : undefined), [game, strikeReady, pendingStrike]);
   const tutorialStep = game ? currentTutorialStep(game) : null;
   const tutorialTile = !replaying && game?.status === "running" ? tutorialStep?.target?.tile : undefined;
   /** " tutorial-target" on the UI element the coach points at. */
@@ -784,8 +778,8 @@ function GameApp() {
     : !selectedUnit && selectedPosition ? units.find((unit) => unit.kind === "rover" && unit.x === selectedPosition.x && unit.y === selectedPosition.y
       && (revealMap || isUnitVisibleTo(game, game.playerFaction, unit))) : undefined;
   const roverZoneX = zoneRover?.x, roverZoneY = zoneRover?.y;
-  const mapOverlay = useMemo(() => ({ roverZones: orderOpen, roverZoneAround: roverZoneX === undefined || roverZoneY === undefined ? undefined : { x: roverZoneX, y: roverZoneY }, throwTargets: courierTargets, strikeRange, strikeZone, tutorialTile }),
-    [orderOpen, roverZoneX, roverZoneY, courierTargets, strikeRange, strikeZone, tutorialTile]);
+  const mapOverlay = useMemo(() => ({ roverZones: orderOpen, roverZoneAround: roverZoneX === undefined || roverZoneY === undefined ? undefined : { x: roverZoneX, y: roverZoneY }, throwTargets: courierTargets, strikeRange, tutorialTile }),
+    [orderOpen, roverZoneX, roverZoneY, courierTargets, strikeRange, tutorialTile]);
   const orderLock = (item: DeliveryItem): string | null => {
     if (!game || !courierUnit) return null;
     if (!isDeliveryUnlocked(game, item)) return `${text.requires}: ${TECHNOLOGIES[language].lorgoshki[1].name} ${DELIVERY_ITEMS[item].unlockTech?.level}`;
@@ -840,18 +834,11 @@ function GameApp() {
     const attacker = units.find((unit) => unit.id === selectedId);
     setSelectedCoffeeId(null);
     setSelectedResource(null);
-    if (strikeReady && attacker?.kind === "framework" && canStrikeAt(game, attacker, { x, y })) {
-      const aimed = pendingStrike?.x === x && pendingStrike.y === y;
-      if (aimed || enemy || !canMoveTo(game, attacker, { x, y })) {
-        // First tap previews the zone, a second tap on the same tile strikes.
-        if (aimed) {
-          setPendingStrike(null);
-          send({ type: "ATTACK", unitId: attacker.id, x, y });
-        } else setPendingStrike({ x, y });
-        return;
-      }
+    if (strikeReady && attacker?.kind === "framework" && canStrikeAt(game, attacker, { x, y }) && (enemy || !canMoveTo(game, attacker, { x, y }))) {
+      // Two actions, no confirmation: select the framework, tap where to shoot.
+      send({ type: "ATTACK", unitId: attacker.id, x, y });
+      return;
     }
-    if (pendingStrike) setPendingStrike(null);
     if (throwMode && attacker && canThrowAt(game, attacker, { x, y })) {
       setThrowMode(false);
       send({ type: "THROW", unitId: attacker.id, x, y });
@@ -1156,11 +1143,7 @@ function GameApp() {
             {strikeUnit && strikeUnit.stun !== "stunned" && <>
               <div className="context-title">{(() => {
                 if (strikeUnit.attacked) return text.strikeSpent;
-                if (!pendingStrike) return `${text.strikeAim} ${text.strikeHint.replace("{c}", String(Math.round(effectiveAttack(game, strikeUnit))))}`;
-                const hits = strikePreview(game, strikeUnit, pendingStrike);
-                const xpWord = language === "ru" ? "опыт" : "XP";
-                const list = hits.map((hit) => `${hit.unit.name[language]} −${hit.damage} HP${hit.xpLoss ? `, −1 ${xpWord}` : ""}`).join("; ");
-                return `${hits.length ? text.strikeTargets.replace("{list}", list) : text.strikeFog} ${text.strikeConfirm}`;
+                return `${text.strikeAim} ${text.strikeHint.replace("{c}", String(Math.round(effectiveAttack(game, strikeUnit))))}`;
               })()}</div>
             </>}
           </div>}

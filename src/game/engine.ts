@@ -1108,17 +1108,17 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
   }
 
   /** Where the camera should look for a bot action, mirroring the old performBotAction call sites. */
-  function focusOf(command: PlayCommand): { position: { x: number; y: number }; destination?: { x: number; y: number } } | null {
+  function focusOf(command: PlayCommand): { position: { x: number; y: number }; destination?: { x: number; y: number }; mover?: Unit } | null {
     if ("unitId" in command && command.type !== "MOVE") {
       const unit = actorUnit(command.unitId);
       if (unit && !isUnitVisibleTo(game, game.playerFaction, unit)) return null;
     }
     switch (command.type) {
       case "MOVE": {
+        // Whether the player sees the mover is decided after the move too: a unit walking out of the fog is a step of
+        // the replay (or it pops up and vanishes), one that stays unseen (a hidden virus, the fog) is not.
         const unit = actorUnit(command.unitId);
-        // A hidden virus must not draw the camera (its own city is the only place it is seen).
-        if (unit && !isUnitVisibleTo(game, game.playerFaction, unit)) return null;
-        return unit ? { position: { x: unit.x, y: unit.y }, destination: { x: command.x, y: command.y } } : null;
+        return unit ? { position: { x: unit.x, y: unit.y }, destination: { x: command.x, y: command.y }, mover: unit } : null;
       }
       case "ATTACK": case "HEAL": case "CAPTURE": case "COFFEE": case "COLLECT_COINS": case "PROMOTE":
       case "INFECT": case "REBOOT": case "SECURITY_CHECK": case "ORDER": case "THROW": {
@@ -1139,8 +1139,9 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
     let before: GameState | null = null;
     let position = focus?.position;
     const indexes = [combatEvents.length, resourceEvents.length, movementEvents.length, notifications.length, pulseEvents.length] as const;
+    const moverSeenBefore = focus?.mover ? isUnitVisibleTo(game, game.playerFaction, focus.mover) : true;
     if (focus) {
-      const originVisible = Boolean(game.tiles[focus.position.y * game.size + focus.position.x]?.explored);
+      const originVisible = moverSeenBefore && Boolean(game.tiles[focus.position.y * game.size + focus.position.x]?.explored);
       const visible = originVisible || Boolean(focus.destination && game.tiles[focus.destination.y * game.size + focus.destination.x]?.explored);
       if (!originVisible && focus.destination) position = { ...focus.destination };
       if (visible) before = structuredClone(game);
@@ -1155,7 +1156,8 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
       throw error;
     }
     if (countsForTutorial && game.tutorial) game.tutorial = { ...game.tutorial, step: game.tutorial.step + 1 };
-    if (before && position) {
+    const moverSeen = !focus?.mover || moverSeenBefore || isUnitVisibleTo(game, game.playerFaction, focus.mover);
+    if (before && position && moverSeen) {
       botActions.push({
         position, before, after: structuredClone(game),
         combatEvents: combatEvents.slice(indexes[0]),
@@ -1171,8 +1173,8 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
   return { state: game, events, exec };
 }
 
-/** StarLinkedIn 3 damage to enemy units on infected cable tiles (draft). */
-const BLACKOUT_DAMAGE = 2;
+/** StarLinkedIn 3 damage to enemy units on infected cable tiles (raised from 2 by the author: the blackout must hurt). */
+const BLACKOUT_DAMAGE = 5;
 
 const ITEM_NAMES: Record<DeliveryItem, { ru: string; en: string }> = {
   icedCoffee: { ru: "айс-латте", en: "an iced latte" },

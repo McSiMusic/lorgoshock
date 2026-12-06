@@ -3,7 +3,8 @@ import { runAiTurn } from "./ai";
 import { applyCommand } from "./engine";
 import type { GameState, PulseEvent } from "./model";
 import { checkInvariants } from "./invariants";
-import { canMoveTo, isUnitVisibleTo } from "./rules";
+import { canMoveTo, captureZoneWidth, isUnitVisibleTo } from "./rules";
+import { centreStop } from "./testing/capture";
 import { savedGameSchema } from "./save";
 import { SCENARIOS, createScenario } from "./scenarios";
 
@@ -26,6 +27,17 @@ describe("debug scenarios", () => {
     // Exposed viruses are seen even where the fog was: their tiles are uncovered.
     const after = result.state;
     expect(after.units.filter((unit) => unit.kind === "virus").every((virus) => isUnitVisibleTo(after, "lorgoshki", virus))).toBe(true);
+  });
+
+  it("captureLevels: three ready takeovers of growing difficulty, each one playable", () => {
+    const state = createScenario("captureLevels");
+    const targets = state.bases.filter((base) => base.capture);
+    expect(targets.map((base) => captureZoneWidth(base))).toEqual([0.3, 0.22, 0.12]);
+    for (const base of targets) {
+      const result = applyCommand(state, { type: "CAPTURE", baseId: base.id, unitId: base.capture!.unitId, stop: centreStop(state, base) });
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(result.state.bases.find((entry) => entry.id === base.id)!.owner).toBe("lorgoshki");
+    }
   });
 
   it("spotted: the Junior has exactly one tile to step on", () => {
@@ -60,18 +72,19 @@ describe("debug scenarios", () => {
     };
     const now = play({ type: "INFECT", unitId: "p1" });
     expect(now.filter((pulse) => pulse.kind === "shock").map((pulse) => [pulse.found[0], pulse.amount, pulse.turnOf]))
-      .toEqual(expect.arrayContaining([["e1", 2, undefined], ["e2", 2, undefined]]));
-    expect(state.units.find((unit) => unit.id === "e1")?.hp).toBe(8);
+      .toEqual(expect.arrayContaining([["e1", 5, undefined], ["e2", 5, undefined]]));
+    expect(state.units.find((unit) => unit.id === "e1")?.hp).toBe(5);
     play({ type: "END_TURN" });
     // The stunned Lorgoshki on the cable can't reboot it on their turn.
     for (const command of runAiTurn(state, "lorgoshki").commands) play(command);
     expect(state.cables.some((cable) => cable.infected)).toBe(true);
     const pulses: PulseEvent[] = play({ type: "END_TURN" });
     expect(state.activeFaction).toBe("robots");
-    expect(state.units.find((unit) => unit.id === "e1")?.hp).toBe(6);
-    expect(state.units.find((unit) => unit.id === "e2")?.hp).toBe(8);
+    // The second shock finishes off the Junior (10 HP); the Mid-level is left with 2.
+    expect(state.units.find((unit) => unit.id === "e1")).toBeUndefined();
+    expect(state.units.find((unit) => unit.id === "e2")?.hp).toBe(2);
     expect(pulses.filter((pulse) => pulse.kind === "shock").map((pulse) => [pulse.found[0], pulse.amount, pulse.turnOf]))
-      .toEqual(expect.arrayContaining([["e1", 2, "robots"], ["e2", 2, "robots"]]));
+      .toEqual(expect.arrayContaining([["e1", 5, "robots"], ["e2", 5, "robots"]]));
   });
 
   it("spotted: stepping onto the free tile bumps into the virus", () => {

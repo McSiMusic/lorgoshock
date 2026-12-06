@@ -13,7 +13,7 @@ import { claimCityTerritory } from "./territory";
 type Point = { x: number; y: number };
 type Localized = { ru: string; en: string };
 
-export type ScenarioId = "reveal" | "spotted" | "rover" | "fog" | "heal" | "capture" | "buildings" | "framework" | "cable" | "terrain";
+export type ScenarioId = "reveal" | "spotted" | "rover" | "fog" | "heal" | "capture" | "captureLevels" | "buildings" | "framework" | "cable" | "terrain";
 
 export type Scenario = { id: ScenarioId; title: Localized; hint: Localized; create: () => GameState };
 
@@ -131,6 +131,25 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
+    id: "captureLevels",
+    title: { ru: "Захват: три уровня сложности", en: "Takeover: three difficulty levels" },
+    hint: { ru: "Три компании Роботов — 1-го, 2-го и 4-го уровня (зоны 30%, 22% и 12%). На каждой стоит Джуниор с готовым оффером: нажми значок над ним и попробуй попасть в зону, а лучше в золотую полоску. Промахнулся — заверши ход и попробуй снова.", en: "Three Robots companies of levels 1, 2 and 4 (zones of 30%, 22% and 12%). A Junior with a ready offer stands on each: tap the badge over it and hit the zone, or better the gold strip. Missed? End the turn and try again." },
+    create: () => {
+      const state = board("captureLevels", "lorgoshki", OPEN, [
+        HOMES[0], HOMES[1],
+        { at: { x: 2, y: 3 }, owner: "robots", rank: 1 }, { at: { x: 4, y: 3 }, owner: "robots", rank: 2 }, { at: { x: 6, y: 4 }, owner: "robots", rank: 4 },
+      ], [
+        { id: "p1", faction: "lorgoshki", kind: "junior", at: { x: 2, y: 3 }, home: 0 },
+        { id: "p2", faction: "lorgoshki", kind: "junior", at: { x: 4, y: 3 }, home: 0 },
+        { id: "p3", faction: "lorgoshki", kind: "junior", at: { x: 6, y: 4 }, home: 0 },
+      ], {}, true);
+      ["p1", "p2", "p3"].forEach((unitId, index) => {
+        state.bases[2 + index].capture = { unitId, faction: "lorgoshki", readyTurn: state.turn };
+      });
+      return state;
+    },
+  },
+  {
     id: "buildings",
     title: { ru: "Все здания", en: "Every building" },
     hint: { ru: "Все уровни компаний обеих сторон, стартап и кофейня: фундамент каждого здания должен занимать тайл целиком.", en: "Every company level of both sides, a startup and a coffee shop: each foundation must fill its tile." },
@@ -148,7 +167,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "framework",
     title: { ru: "Фреймворк против группы (за Роботов)", en: "Framework vs a group (as Robots)" },
-    hint: { ru: "Выбери Фреймворк — зона удара сразу красная. Нажми на клетку в центре группы Лоргошков (превью урона), потом ещё раз: снаряд и волна.", en: "Select the Framework: its reach turns red right away. Tap the tile in the middle of the Lorgoshki group (damage preview), then again: one shot and a wave." },
+    hint: { ru: "Выбери Фреймворк — зона удара сразу красная. Нажми на клетку в центре группы Лоргошков: сразу летит снаряд и расходится волна.", en: "Select the Framework: its reach turns red right away. Tap the tile in the middle of the Lorgoshki group: one shot and a wave right away." },
     create: () => board("framework", "robots", OPEN, [{ at: { x: 6, y: 1 }, owner: "robots", rank: 2 }, { at: { x: 1, y: 6 }, owner: "lorgoshki", rank: 2 }], [
       { id: "p1", faction: "robots", kind: "framework", at: { x: 5, y: 2 }, home: 0 },
       { id: "e1", faction: "lorgoshki", kind: "junior", at: { x: 3, y: 3 }, home: 1 },
@@ -159,7 +178,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "cable",
     title: { ru: "Заражённый кабель: короткое замыкание (за Роботов)", en: "Infected cable: short circuit (as Robots)" },
-    hint: { ru: "Двое Лоргошков застряли на созвоне с Чат-ботом прямо на своём кабеле. Выбери вирус и нажми «Заразить кабель»: всех на кабеле сразу ударит током (−2 HP). Заверши ход — они всё ещё на созвоне, и в начале твоего хода их ударит снова.", en: "Two Lorgoshki are stuck on a call with the Chatbot right on their cable. Select the virus and press Infect cable: everyone on the cable gets a shock right away (−2 HP). End the turn: they are still on the call, and at the start of your turn it zaps them again." },
+    hint: { ru: "Двое Лоргошков застряли на созвоне с Чат-ботом прямо на своём кабеле. Выбери вирус и нажми «Заразить кабель»: всех на кабеле сразу ударит током (−5 HP). Заверши ход — они всё ещё на созвоне, и в начале твоего хода их ударит снова.", en: "Two Lorgoshki are stuck on a call with the Chatbot right on their cable. Select the virus and press Infect cable: everyone on the cable gets a shock right away (−5 HP). End the turn: they are still on the call, and at the start of your turn it zaps them again." },
     create: () => {
       const state = board("cable", "robots", OPEN, [{ at: { x: 6, y: 1 }, owner: "robots", rank: 2 }, { at: { x: 1, y: 6 }, owner: "lorgoshki", rank: 2 }, { at: { x: 1, y: 1 }, owner: "lorgoshki", rank: 1 }], [
         { id: "p1", faction: "robots", kind: "virus", at: { x: 1, y: 3 }, home: 0 },
