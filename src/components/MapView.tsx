@@ -72,16 +72,6 @@ const PROMOTE_ICONS: Partial<Record<UnitKind, "promoteMiddle" | "promoteSenior" 
   workerBotV3: "promoteBotV3",
 };
 
-/** Player units that can be promoted right now (the icon is drawn above them and is tappable). */
-function promotableUnits(game: GameState): Unit[] {
-  return game.units.filter((unit) => unit.faction === game.playerFaction && game.activeFaction === game.playerFaction
-    && canPromote(game, unit));
-}
-
-/**
- * Tappable action icons over a unit (promotion, infect / reboot): follow the tile on phones, but stop growing at
- * about a finger-sized badge, or on a wide desktop map they dwarf the unit itself.
- */
 /**
  * Badges over units (actions, statuses, items) are sized in tiles and grow with the map. On a desktop (a mouse and a
  * wide screen) the map is big and nothing needs a finger-sized target, so they are drawn at half size.
@@ -92,28 +82,89 @@ function updateBadgeScale(screenWidth: number): void {
   badgeScale = mouse && screenWidth >= 900 ? 0.5 : 1;
 }
 
-function actionIconSize(grid: ReturnType<typeof createIsometricGrid>): number {
-  return Math.max(16, Math.min(grid.tileWidth * 0.9, 44)) * badgeScale;
-}
-
-/** Where the promotion icon of a unit sits: bottom-centre anchor, left of the unit so it does not cover coffee/coin icons. */
-function promoteIconFrame(grid: ReturnType<typeof createIsometricGrid>, game: GameState, unit: Unit): { x: number; y: number; width: number; height: number } {
-  const { x, y } = unitPlacement(grid, game, unit);
-  const size = actionIconSize(grid);
-  return { x: x - grid.tileWidth * 0.42, y: y - grid.tileHeight * 2.3, width: size, height: size };
-}
-
-/** Player units with a ready cable action (infect / reboot): its icon sits right of the unit and is tappable. */
+/** Player units with a ready cable action (infect / reboot): its icon is tappable. */
 function cableActionUnits(game: GameState): Array<{ unit: Unit; action: "INFECT" | "REBOOT" }> {
   if (game.activeFaction !== game.playerFaction) return [];
   return game.units.filter((unit) => unit.faction === game.playerFaction)
     .flatMap((unit): Array<{ unit: Unit; action: "INFECT" | "REBOOT" }> => canInfect(game, unit) ? [{ unit, action: "INFECT" }] : canReboot(game, unit) ? [{ unit, action: "REBOOT" }] : []);
 }
 
-function cableActionFrame(grid: ReturnType<typeof createIsometricGrid>, game: GameState, unit: Unit): { x: number; y: number; width: number; height: number } {
-  const { x, y } = unitPlacement(grid, game, unit);
+/** What a tap on a badge does (badges without one are statuses). */
+type BadgeTap =
+  | { type: "coffee" | "coins" | "promote"; unitId: string }
+  | { type: "cable"; unitId: string; action: "INFECT" | "REBOOT" }
+  | { type: "capture"; baseId: string; unitId: string };
+type Badge = { texture: keyof GameArt; alpha?: number; pulse?: boolean; label?: string; tap?: BadgeTap };
+
+/**
+ * Every badge that belongs to a unit, in one row right above its head: actions first, then statuses. One place
+ * decides what is shown, so drawing and tapping agree and it is always clear whose badge it is.
+ */
+function unitBadges(game: GameState, revealMap: boolean, attacker?: Unit): Map<string, Badge[]> {
+  const badges = new Map<string, Badge[]>();
+  const add = (unitId: string, badge: Badge) => badges.set(unitId, [...(badges.get(unitId) ?? []), badge]);
+  const playerTurn = game.activeFaction === game.playerFaction;
+  for (const unit of game.units) {
+    const own = unit.faction === game.playerFaction;
+    if (own) {
+      const coffee = game.coffeeBreaks.find((entry) => entry.unitId === unit.id && entry.x === unit.x && entry.y === unit.y && game.turn >= entry.readyTurn);
+      if (coffee) add(unit.id, { texture: "icedLatte", tap: { type: "coffee", unitId: unit.id } });
+      const visit = game.coinVisits.find((entry) => entry.unitId === unit.id && entry.x === unit.x && entry.y === unit.y && game.turn >= entry.readyTurn);
+      if (visit && !unit.moved && !unit.attacked) add(unit.id, { texture: "treasury", tap: { type: "coins", unitId: unit.id } });
+      if (playerTurn && canPromote(game, unit)) {
+        const next = nextGrade(unit);
+        const key = next ? PROMOTE_ICONS[next] : undefined;
+        if (key) add(unit.id, { texture: key, tap: { type: "promote", unitId: unit.id } });
+      }
+    }
+    const base = game.bases.find((entry) => entry.capture?.unitId === unit.id && entry.x === unit.x && entry.y === unit.y);
+    if (base?.capture && (revealMap || own || game.tiles[base.y * game.size + base.x]?.explored)) {
+      const ready = base.capture.readyTurn <= game.turn;
+      const robots = base.capture.faction === "robots";
+      add(unit.id, {
+        texture: robots ? (ready ? "captureReadyRobot" : "capturePendingRobot") : (ready ? "captureReadyLorgo" : "capturePendingLorgo"),
+        tap: own && ready && !unit.moved && !unit.attacked ? { type: "capture", baseId: base.id, unitId: unit.id } : undefined,
+      });
+    }
+    if (own) {
+      const pending = game.deliveries.some((entry) => entry.unitId === unit.id);
+      if (unit.item) add(unit.id, { texture: ITEM_ICONS[unit.item] });
+      else if (pending) add(unit.id, { texture: "iconCourier", alpha: 0.75 });
+    }
+    if (unit.stun === "stunned" && (revealMap || own || isUnitVisibleTo(game, game.playerFaction, unit))) add(unit.id, { texture: "iconStunned" });
+    if (attacker?.kind === "chatbot" && canAttack(game, attacker, unit)) add(unit.id, { texture: "iconStunned", pulse: true });
+    if (own) {
+      const distance = nearestVirusDistance(game, unit);
+      if (virusWarning(game, unit) || distance !== null) {
+        add(unit.id, { texture: "iconVirusWarning", label: distance === null ? undefined : String(distance) });
+      }
+    }
+  }
+  for (const { unit, action } of cableActionUnits(game)) {
+    // An action goes first in the row: put it right after the other actions (coffee, coins, promotion).
+    const list = badges.get(unit.id) ?? [];
+    const at = list.filter((badge) => badge.tap && badge.tap.type !== "capture").length;
+    list.splice(at, 0, { texture: action === "INFECT" ? "iconInfect" : "iconReboot", tap: { type: "cable", unitId: unit.id, action } });
+    badges.set(unit.id, list);
+  }
+  return badges;
+}
+
+/**
+ * Badge size: follows the tile on phones, stops at about a finger-sized badge, and on a desktop (mouse, wide
+ * screen) is half that, or on a wide map they dwarf the unit itself.
+ */
+function actionIconSize(grid: ReturnType<typeof createIsometricGrid>): number {
+  return Math.max(16, Math.min(grid.tileWidth * 0.9, 44)) * badgeScale;
+}
+
+/** Frames (bottom-centre anchor) of a unit's badges: a row centred right above the unit's head. */
+function badgeFrames(grid: ReturnType<typeof createIsometricGrid>, game: GameState, unit: Unit, count: number, position?: { x: number; y: number }): Array<{ x: number; y: number; size: number }> {
+  const { x, y, tileHeight } = unitPlacement(grid, game, unit, position);
   const size = actionIconSize(grid);
-  return { x: x + grid.tileWidth * 0.42, y: y - grid.tileHeight * 2.3, width: size, height: size };
+  const head = y - tileHeight * UNIT_HEIGHT - size * 0.08;
+  const step = size * 1.08;
+  return Array.from({ length: count }, (_, index) => ({ x: x + (index - (count - 1) / 2) * step, y: head, size }));
 }
 
 /**
@@ -329,6 +380,17 @@ const TERRAIN_ART: Record<TerrainKind, (art: GameArt, variant: number) => Textur
   quarry: (art) => art.mine,
 };
 
+/**
+ * The one shadow on the map: a soft dark ellipse on the ground, centred under an object and inside its tile.
+ * The pictures carry no shadow of their own (each generated one had its own direction and fell off the map).
+ * A separate Graphics, so a highlight outline on the object does not trace it.
+ */
+function groundShadow(root: Container, x: number, y: number, radiusX: number, radiusY: number): void {
+  const shadow = new Graphics();
+  shadow.ellipse(x, y, radiusX, radiusY).fill({ color: 0x0b1a12, alpha: 0.22 });
+  root.addChild(shadow);
+}
+
 function drawTileDetails(
   root: Container,
   grid: ReturnType<typeof createIsometricGrid>,
@@ -358,11 +420,13 @@ function drawTileDetails(
     sprite.anchor.set(layout.anchorX, layout.anchorY);
     sprite.position.set(x, y);
     sprite.scale.set(layout.scale);
+    if (tile.terrain === "forest") groundShadow(root, x, y, width * (kind === "forest" ? 0.6 : 0.5), height * (kind === "forest" ? 0.5 : 0.42));
     if (tile.terrain === "forest" && variant) sprite.scale.x *= -1;
     if (highlighted) sprite.filters = [outline()];
     root.addChild(sprite);
   }
   if (tile.geese && !tile.poiClaimed) {
+    groundShadow(root, x, y + height * 0.05, width * 0.4, height * 0.3);
     const geese = addWorldSprite(root, art.geese, x, y, width * 0.85, height * 1.55);
     geese.anchor.y = 185 / 256;
     if (highlighted) geese.filters = [outline()];
@@ -383,12 +447,14 @@ function drawTileDetails(
   if (tile.poi && !tile.poiClaimed) {
     if (tile.poi === "coffee") {
       const layout = buildingLayout("coffee", art.coffee, width, height);
+      groundShadow(root, x, y, width * 0.7, height * 0.6);
       const sprite = new Sprite(art.coffee);
       sprite.anchor.set(layout.anchorX, layout.anchorY);
       sprite.position.set(x, y);
       sprite.scale.set(layout.scale);
       root.addChild(sprite);
     } else {
+      groundShadow(root, x, y + height * 0.15, width * 0.45, height * 0.35);
       addWorldSprite(root, art.treasury, x, y + height * 0.42, width * 0.8, height * 1.2);
     }
   }
@@ -447,26 +513,6 @@ function drawBase(root: Container, grid: ReturnType<typeof createIsometricGrid>,
   city.scale.set(layout.scale);
   root.addChild(city);
   if (base.rank >= 4 && base.owner) city.filters = [outline()];
-}
-
-function drawCaptureBadge(root: Container, grid: ReturnType<typeof createIsometricGrid>, game: GameState, base: GameState["bases"][number], art: GameArt, revealMap: boolean, floatingIcons: FloatingIcon[], zoom: number): void {
-  const status = base.capture;
-  if (!status || (!revealMap && !game.tiles[base.y * game.size + base.x]?.explored && status.faction !== game.playerFaction)) return;
-  const { x, y } = tileCenter(grid, base.x, base.y);
-  const phase = (base.x * 17 + base.y * 31) * 0.13;
-  const scale = Math.max(14, grid.tileWidth * 0.75) * badgeScale;
-  // Two phases, two badges: "…" while negotiations run, the signed offer (or the layoff stamp) once it is ready.
-  const ready = status.readyTurn <= game.turn;
-  const robots = status.faction === "robots";
-  const icon = new Sprite(robots ? (ready ? art.captureReadyRobot : art.capturePendingRobot) : (ready ? art.captureReadyLorgo : art.capturePendingLorgo));
-  icon.anchor.set(0.5, 1);
-  const iconX = x + grid.tileWidth * 0.48;
-  const iconY = y - grid.tileHeight * 1.45;
-  icon.position.set(iconX, iconY);
-  fitSprite(icon, scale, scale);
-  icon.filters = [outline()];
-  root.addChild(icon);
-  floatingIcons.push({ sprite: icon, y: iconY, phase, amplitude: 3 / zoom });
 }
 
 function getUnitTexture(art: GameArt, unit: Unit): Texture {
@@ -602,7 +648,11 @@ type ActiveCombat = { event: CombatEvent; started: number; group: CombatEvent[] 
 type ActiveResource = { event: ResourceEvent; started: number };
 type ActiveIncome = { event: IncomeEvent; started: number; arrived: number };
 type Transformation = { started: number; previous: Base };
-type FloatingIcon = { sprite: Container; y: number; phase: number; amplitude: number };
+/**
+ * Sprites animated by the always-running ticker, without redrawing the scene (that runs only while something on the
+ * map moves). A badge bobs; with `animate`, the sprite runs its own loop (sweat drops, a pulsing hint).
+ */
+type FloatingIcon = { sprite: Container; y: number; phase: number; amplitude: number; animate?: (now: number) => void };
 
 function drawStaticWorld(
   root: Container,
@@ -964,84 +1014,28 @@ function drawLatest(
     if (fighting.has(unit.id)) continue;
     const attackable = Boolean(playerUnit && canAttack(game, playerUnit, unit));
     drawUnit(root, grid, unit, game, art, attackable, animatedPositions.get(unit.id), revealMap);
-    if (attackable && playerUnit?.kind === "chatbot") {
-      // Chatbot target: it would be stunned, not hurt.
-      const { x, y, size, tileHeight } = unitPlacement(grid, game, unit);
-      const hint = addWorldSprite(root, art.iconStunned, x + size * 0.38, y - tileHeight * 0.9, Math.max(10, size * 0.4) * badgeScale, Math.max(10, size * 0.4) * badgeScale);
-      hint.alpha = 0.55 + Math.sin(performance.now() / 300) * 0.2;
-    }
     if (attackable && playerUnit && playerUnit.kind !== "chatbot" && damage(playerUnit, unit, game) >= unit.hp) {
+      // Sweat: the hit would be lethal. Three small drops off the head, looping in the ticker for as long as it shows.
       const { x, y, size, tileHeight } = unitPlacement(grid, game, unit);
-      for (let i = 0; i < 4; i++) {
-        const cycle = (performance.now() / 750 + i * 0.27) % 1;
+      const head = y - tileHeight * UNIT_HEIGHT * 0.85;
+      for (let i = 0; i < 3; i++) {
         const drop = new Sprite(art.sweat);
         drop.anchor.set(0.5);
-        drop.position.set(x + Math.sin(i * 83 + Math.floor(performance.now() / 750) * 7) * size * 0.4, y - tileHeight * (2.6 - cycle * 1.8));
-        fitSprite(drop, size * 0.22, tileHeight * 0.55);
-        drop.alpha = Math.sin(cycle * Math.PI);
+        fitSprite(drop, size * 0.09, tileHeight * 0.22);
+        const side = (i - 1) * size * 0.2;
+        const offset = i / 3;
+        const animate = (now: number) => {
+          const cycle = (now / 900 + offset) % 1;
+          drop.position.set(x + side * (1 + cycle * 0.4), head + cycle * tileHeight * 0.55);
+          drop.alpha = Math.sin(cycle * Math.PI);
+        };
+        animate(performance.now());
         root.addChild(drop);
+        floatingIcons.push({ sprite: drop, y: drop.y, phase: 0, amplitude: 0, animate });
       }
     }
     // Drawn after the sweat drops so the numbers stay on top.
     if (attackable && playerUnit && playerUnit.kind !== "chatbot") drawAttackPreview(root, grid, game, playerUnit, unit, zoom);
-  }
-  for (const coffee of game.coffeeBreaks) {
-    const unit = game.units.find((candidate) => candidate.id === coffee.unitId
-      && candidate.faction === game.playerFaction && candidate.x === coffee.x && candidate.y === coffee.y);
-    if (!unit || game.turn < coffee.readyTurn) continue;
-    const { x, y } = tileCenter(grid, coffee.x, coffee.y);
-    const phase = (coffee.x * 17 + coffee.y * 31) * 0.13;
-    const iconY = y - grid.tileHeight * 2;
-    const icon = addWorldSprite(root, art.icedLatte, x, iconY, grid.tileWidth * badgeScale, grid.tileHeight * 2 * badgeScale);
-    icon.filters = [outline()];
-    floatingIcons.push({ sprite: icon, y: iconY, phase, amplitude: 3 / zoom });
-  }
-  for (const visit of game.coinVisits) {
-    const unit = game.units.find((candidate) => candidate.id === visit.unitId && candidate.faction === game.playerFaction
-      && candidate.x === visit.x && candidate.y === visit.y);
-    if (!unit || game.turn < visit.readyTurn || unit.moved || unit.attacked) continue;
-    const { x, y } = tileCenter(grid, visit.x, visit.y);
-    const phase = (visit.x * 17 + visit.y * 31) * 0.13;
-    const iconY = y - grid.tileHeight * 2;
-    const icon = addWorldSprite(root, art.treasury, x, iconY, grid.tileWidth * 0.65 * badgeScale, grid.tileHeight * 1.3 * badgeScale);
-    icon.filters = [outline()];
-    floatingIcons.push({ sprite: icon, y: iconY, phase, amplitude: 3 / zoom });
-  }
-  for (const unit of promotableUnits(game)) {
-    const next = nextGrade(unit);
-    const key = next ? PROMOTE_ICONS[next] : undefined;
-    if (!key) continue;
-    const frame = promoteIconFrame(grid, game, unit);
-    const icon = addWorldSprite(root, art[key], frame.x, frame.y, frame.width, frame.height);
-    icon.filters = [outline()];
-    floatingIcons.push({ sprite: icon, y: frame.y, phase: (unit.x * 13 + unit.y * 7) * 0.21, amplitude: 3 / zoom });
-  }
-  for (const { unit, action } of cableActionUnits(game)) {
-    const frame = cableActionFrame(grid, game, unit);
-    const icon = addWorldSprite(root, action === "INFECT" ? art.iconInfect : art.iconReboot, frame.x, frame.y, frame.width, frame.height);
-    icon.filters = [outline()];
-    floatingIcons.push({ sprite: icon, y: frame.y, phase: (unit.x * 7 + unit.y * 13) * 0.17, amplitude: 3 / zoom });
-  }
-  // Courier: the item a unit holds, or a parcel on its way (own units only).
-  for (const unit of game.units) {
-    if (unit.faction !== game.playerFaction) continue;
-    const pending = game.deliveries.some((entry) => entry.unitId === unit.id);
-    if (!unit.item && !pending) continue;
-    const { x, y, size, tileHeight } = unitPlacement(grid, game, unit, animatedPositions.get(unit.id));
-    const iconSize = Math.max(10, size * 0.4) * badgeScale;
-    const texture = unit.item ? art[ITEM_ICONS[unit.item]] : art.iconCourier;
-    const icon = addWorldSprite(root, texture, x - size * 0.38, y - tileHeight * 0.9, iconSize, iconSize);
-    if (pending && !unit.item) icon.alpha = 0.75;
-  }
-  // Chatbot stun: a badge over every stunned unit the player can see.
-  for (const unit of game.units) {
-    if (unit.stun !== "stunned" || (!revealMap && !isUnitVisibleTo(game, game.playerFaction, unit))) continue;
-    if (struck.has(unit.id)) continue;
-    const { x, y, size, tileHeight } = unitPlacement(grid, game, unit, animatedPositions.get(unit.id));
-    const iconSize = Math.max(10, size * 0.45) * badgeScale;
-    const iconY = y - tileHeight * 0.95;
-    const icon = addWorldSprite(root, art.iconStunned, x + size * 0.38, iconY, iconSize, iconSize);
-    floatingIcons.push({ sprite: icon, y: iconY, phase: (unit.x * 5 + unit.y * 3) * 0.4, amplitude: 2 / zoom });
   }
   // Thrown effects on companies: a USB stick and/or a capacity cut over the building.
   for (const base of game.bases) {
@@ -1056,25 +1050,32 @@ function drawLatest(
       floatingIcons.push({ sprite: icon, y: iconY, phase: (base.x * 11 + base.y * 5 + index) * 0.3, amplitude: 2 / zoom });
     });
   }
-  // Security team: "!" over a unit with a virus within 3 tiles (level 1); the exact distance from level 2.
+  // Badges over units: one row right above each unit's head (actions first, then statuses).
+  const badges = unitBadges(game, revealMap, playerUnit ?? undefined);
   for (const unit of game.units) {
-    if (unit.faction !== game.playerFaction) continue;
-    const distance = nearestVirusDistance(game, unit);
-    if (!virusWarning(game, unit) && distance === null) continue;
-    const { x, y, size, tileHeight } = unitPlacement(grid, game, unit, animatedPositions.get(unit.id));
-    const iconSize = Math.max(10, size * 0.42) * badgeScale;
-    const iconX = x + size * 0.36, iconY = y - tileHeight * 1.55;
-    if (virusWarning(game, unit)) addWorldSprite(root, art.iconVirusWarning, iconX, iconY, iconSize, iconSize);
-    if (distance !== null) {
-      const label = new Text({ text: String(distance), style: { fontFamily: "monospace", fontWeight: "700", fontSize: Math.max(9, size * 0.32), fill: 0xfff3a0, stroke: { color: 0x111820, width: 3 } } });
-      label.anchor.set(0.5, 1);
-      label.position.set(iconX + iconSize * 0.55, iconY - iconSize * 0.55);
-      root.addChild(label);
-    }
+    const list = badges.get(unit.id);
+    if (!list?.length || struck.has(unit.id)) continue;
+    // A badge never tells more than the unit itself: an enemy the player cannot see shows none.
+    if (!revealMap && unit.faction !== game.playerFaction && !isUnitVisibleTo(game, game.playerFaction, unit)
+      && !list.some((badge) => badge.texture.startsWith("capture"))) continue;
+    const frames = badgeFrames(grid, game, unit, list.length, animatedPositions.get(unit.id));
+    const phase = (unit.x * 13 + unit.y * 7) * 0.21;
+    list.forEach((badge, index) => {
+      const frame = frames[index];
+      const icon = addWorldSprite(root, art[badge.texture], frame.x, frame.y, frame.size, frame.size, badge.alpha ?? 1);
+      if (badge.tap) icon.filters = [outline()];
+      if (badge.pulse) floatingIcons.push({ sprite: icon, y: frame.y, phase, amplitude: 0, animate: (now) => { icon.alpha = 0.55 + Math.sin(now / 300) * 0.2; } });
+      else floatingIcons.push({ sprite: icon, y: frame.y, phase, amplitude: 2.5 / zoom });
+      if (badge.label) {
+        const label = new Text({ text: badge.label, style: { fontFamily: "monospace", fontWeight: "700", fontSize: Math.max(9, frame.size * 0.55), fill: 0xfff3a0, stroke: { color: 0x111820, width: 3 } } });
+        label.anchor.set(0, 1);
+        label.position.set(frame.x + frame.size * 0.3, frame.y - frame.size * 0.55);
+        root.addChild(label);
+      }
+    });
   }
   const selectedInCombat = Boolean(selectedUnitId && fighting.has(selectedUnitId));
   if (combat && !selectedInCombat) for (const event of combat.group) drawCombat(root, grid, game, art, event, combat.progress);
-  for (const base of game.bases) drawCaptureBadge(root, grid, game, base, art, revealMap, floatingIcons, zoom);
   for (const base of game.bases) {
     if (!base.owner || (!revealMap && !game.tiles[base.y * game.size + base.x]?.explored && base.owner !== game.playerFaction)) continue;
     const kind = buildingKind(base);
@@ -1617,67 +1618,25 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
         x: (point.x - centerX - panRef.current.x) / zoomRef.current + centerX,
         y: (point.y - centerY - panRef.current.y) / zoomRef.current + centerY,
       };
-      const coinVisit = currentGame.coinVisits.find((entry) => {
-        const unit = currentGame.units.find((candidate) => candidate.id === entry.unitId && candidate.faction === currentGame.playerFaction
-          && candidate.x === entry.x && candidate.y === entry.y && !candidate.moved && !candidate.attacked);
-        if (!unit || entry.readyTurn > currentGame.turn) return false;
-        const { x, y } = tileCenter(grid, entry.x, entry.y);
-        const bottom = y - grid.tileHeight * 2;
-        return Math.abs(unscaledPoint.x - x) <= grid.tileWidth / 2
-          && unscaledPoint.y >= bottom - grid.tileHeight * 2 && unscaledPoint.y <= bottom;
-      });
-      if (coinVisit) {
-        collectCoinsRef.current(coinVisit.unitId);
-        return;
+      // Badges over units: the same rows as drawn (the float of a couple of pixels is ignored).
+      let tapped: BadgeTap | undefined;
+      for (const [unitId, list] of unitBadges(currentGame, revealMapRef.current)) {
+        const unit = currentGame.units.find((candidate) => candidate.id === unitId);
+        if (!unit) continue;
+        const frames = badgeFrames(grid, currentGame, unit, list.length);
+        list.forEach((badge, index) => {
+          const frame = frames[index];
+          if (badge.tap && Math.abs(unscaledPoint.x - frame.x) <= frame.size * 0.6
+            && unscaledPoint.y >= frame.y - frame.size * 1.1 && unscaledPoint.y <= frame.y + frame.size * 0.1) tapped = badge.tap;
+        });
+        if (tapped) break;
       }
-      const promotable = promotableUnits(currentGame).find((unit) => {
-        const frame = promoteIconFrame(grid, currentGame, unit);
-        return Math.abs(unscaledPoint.x - frame.x) <= frame.width * 0.6
-          && unscaledPoint.y >= frame.y - frame.height * 1.1 && unscaledPoint.y <= frame.y + frame.height * 0.1;
-      });
-      if (promotable) {
-        promoteRef.current(promotable.id);
-        return;
-      }
-      const cableAction = cableActionUnits(currentGame).find(({ unit }) => {
-        const frame = cableActionFrame(grid, currentGame, unit);
-        return Math.abs(unscaledPoint.x - frame.x) <= frame.width * 0.6
-          && unscaledPoint.y >= frame.y - frame.height * 1.1 && unscaledPoint.y <= frame.y + frame.height * 0.1;
-      });
-      if (cableAction) {
-        unitActionRef.current(cableAction.unit.id, cableAction.action);
-        return;
-      }
-      const coffee = currentGame.coffeeBreaks.find((entry) => {
-        if (entry.readyTurn > currentGame.turn) return false;
-        const unit = currentGame.units.find((candidate) => candidate.id === entry.unitId
-          && candidate.faction === currentGame.playerFaction && candidate.x === entry.x && candidate.y === entry.y);
-        if (!unit) return false;
-        const { x, y } = tileCenter(grid, entry.x, entry.y);
-        const bottom = y - grid.tileHeight * 2;
-        return Math.abs(unscaledPoint.x - x) <= grid.tileWidth / 2
-          && unscaledPoint.y >= bottom - grid.tileHeight * 2 && unscaledPoint.y <= bottom;
-      });
-      if (coffee) {
-        coffeeRef.current(coffee.unitId);
-        return;
-      }
-      const capture = currentGame.bases.find((base) => {
-        if (!base.capture || base.capture.faction !== currentGame.playerFaction || base.capture.readyTurn > currentGame.turn) return false;
-        const unit = currentGame.units.find((candidate) => candidate.id === base.capture?.unitId
-          && candidate.x === base.x && candidate.y === base.y);
-        if (!unit || unit.moved || unit.attacked) return false;
-        const { x, y } = tileCenter(grid, base.x, base.y);
-        const scale = Math.max(14, grid.tileWidth * 0.75);
-        const iconX = x + grid.tileWidth * 0.48;
-        const phase = (base.x * 17 + base.y * 31) * 0.13;
-        const bottom = y - grid.tileHeight * 1.45 + Math.sin(performance.now() / 360 + phase) * 3 / zoomRef.current;
-        return Math.abs(unscaledPoint.x - iconX) <= scale * 0.58
-          && unscaledPoint.y >= bottom - scale * 1.13
-          && unscaledPoint.y <= bottom;
-      });
-      if (capture?.capture) {
-        captureRef.current(capture.id, capture.capture.unitId);
+      if (tapped) {
+        if (tapped.type === "coins") collectCoinsRef.current(tapped.unitId);
+        else if (tapped.type === "promote") promoteRef.current(tapped.unitId);
+        else if (tapped.type === "cable") unitActionRef.current(tapped.unitId, tapped.action);
+        else if (tapped.type === "coffee") coffeeRef.current(tapped.unitId);
+        else if (tapped.type === "capture") captureRef.current(tapped.baseId, tapped.unitId);
         return;
       }
       const tile = screenToTile(grid, unscaledPoint);
@@ -1834,7 +1793,7 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
       await app.init({
         resizeTo: host,
         backgroundAlpha: 0,
-        resolution: Math.min(window.devicePixelRatio || 1, mobile ? 2.25 : 2.5),
+        resolution: Math.min(window.devicePixelRatio || 1, 2),
         antialias: true,
         autoDensity: true,
       });
@@ -1852,11 +1811,17 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
       artRef.current = art;
       appRef.current = app;
       host.appendChild(app.canvas);
-      app.ticker.maxFPS = mobile ? 24 : 30;
+      // One cap only (a redraw of the whole scene takes ~1–3 ms): a second "skip if under 33 ms" check used to drop
+      // every other frame now and then, and flights jumped by 66 ms steps.
+      app.ticker.maxFPS = mobile ? 30 : 60;
       animateFloatingIcons = () => {
         const time = performance.now() / 360;
         for (const icon of floatingIconsRef.current) {
           if (!icon.sprite.parent) continue;
+          if (icon.animate) {
+            icon.animate(performance.now());
+            continue;
+          }
           const offset = Math.sin(time + icon.phase) * icon.amplitude;
           icon.sprite.y = icon.y + offset;
           icon.sprite.rotation = Math.sin(time + icon.phase) * 0.025;
@@ -1932,7 +1897,6 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
       if (game.status !== "running") animationsFinishedRef.current();
       return;
     }
-    let lastDraw = 0;
     const tick = () => {
       const now = performance.now();
       const camera = cameraRef.current;
@@ -1965,8 +1929,6 @@ export default function MapView({ game, selected, selectedUnitId, selectedCityId
       activeCouriersRef.current = activeCouriersRef.current.filter((entry) => now - entry.started < COURIER_DURATION);
       activePulsesRef.current = activePulsesRef.current.filter((entry) => now - entry.started < pulseDuration(entry.event));
       activeHealsRef.current = activeHealsRef.current.filter((entry) => now - entry.started < HEAL_DURATION);
-      if (now - lastDraw < 33) return;
-      lastDraw = now;
       for (const [id, transformation] of transformationsRef.current) {
         if (now - transformation.started >= TRANSFORMATION_DURATION) transformationsRef.current.delete(id);
       }

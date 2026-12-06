@@ -15,9 +15,11 @@ export const BUILDING_FOOTPRINTS: Record<BuildingKind, Footprint> = {
   robot2: { left: 5, right: 416, sidesY: 386, frontX: 211, frontY: 506 },
   robot3: { left: 5, right: 207, sidesY: 449, frontX: 106, frontY: 506 },
   coffee: { left: 5, right: 213, sidesY: 192, frontX: 109, frontY: 250 },
-  forest: { left: 154, right: 905, sidesY: 703, frontX: 578, frontY: 1078 },
-  // Stumps keep the forest's scale (same canvas, drawn to the trees' size): the forest's footprint, moved to the stumps.
-  stumps: { left: 193, right: 944, sidesY: 739, frontX: 617, frontY: 1114 },
+  // Trees grow from the tile centre: the "foundation" centre is the middle of the trunks' roots (measured on the
+  // brown trunk pixels), not of the canopy. The front point only sets the scale (a cluster half a tile wide).
+  forest: { left: 142, right: 892, sidesY: 950, frontX: 517, frontY: 1350 },
+  // Stumps keep the forest's scale (same canvas, drawn to the trees' size), centred on their own roots.
+  stumps: { left: 165, right: 915, sidesY: 915, frontX: 540, frontY: 1315 },
   mountain: { left: 7, right: 432, sidesY: 267, frontX: 222, frontY: 377 },
   hike: { left: 24, right: 420, sidesY: 275, frontX: 223, frontY: 377 },
   quarry: { left: 10, right: 1230, sidesY: 747, frontX: 635, frontY: 1077 },

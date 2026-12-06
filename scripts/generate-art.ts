@@ -34,10 +34,10 @@ type Item = {
 type Batch = { name: string; style: string; lorgo?: string; robot?: string; kindStyle?: Partial<Record<Kind, string>>; items: Item[] };
 
 const CANVAS: Record<Kind, { width: number; height: number }> = {
-  unit: { width: 220, height: 340 }, icon: { width: 256, height: 256 }, strip: { width: 512, height: 64 },
+  unit: { width: 220, height: 340 }, icon: { width: 256, height: 256 }, strip: { width: 1536, height: 192 },
   sprite: { width: 512, height: 512 }, tile: { width: 256, height: 128 },
 };
-const MAX_BYTES: Record<Kind, number> = { unit: 150 * 1024, icon: 80 * 1024, strip: 60 * 1024, sprite: 300 * 1024, tile: 60 * 1024 };
+const MAX_BYTES: Record<Kind, number> = { unit: 150 * 1024, icon: 80 * 1024, strip: 400 * 1024, sprite: 300 * 1024, tile: 60 * 1024 };
 /** Aspect ratios the image model accepts. */
 const ASPECTS = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"] as const;
 
@@ -208,12 +208,11 @@ async function keyOut(image: Buffer): Promise<{ data: Buffer; width: number; hei
     const distance = Math.hypot(r - bg[0], g - bg[1], b - bg[2]);
     const alpha = distance <= inner ? 0 : distance >= outer ? 1 : (distance - inner) / (outer - inner);
     data[i + 3] = Math.round(data[i + 3] * alpha);
-    // A shadow drawn on the magenta background is darker magenta: turn it into a translucent black shadow.
+    // A shadow drawn on the magenta background is darker magenta: drop it. The map draws one simple shadow under
+    // every object itself, so pictures carry none (each generated shadow had its own direction and length).
     // (The subject has no magenta by the prompt, so r ≈ b ≫ g means background.)
     if (alpha > 0 && Math.abs(r - b) < 60 && Math.min(r, b) - g > 50) {
-      const darkness = 1 - Math.max(r, b) / Math.max(bg[0], bg[2], 1);
-      data[i] = 0; data[i + 1] = 0; data[i + 2] = 0;
-      data[i + 3] = Math.round(255 * Math.min(0.55, Math.max(0, darkness) * 0.9));
+      data[i + 3] = 0;
       continue;
     }
     // Despill: edge pixels tinted by the magenta background lose the excess red/blue over green.
@@ -348,9 +347,10 @@ async function finish(raw: Buffer, kind: Kind, canvas: { width: number; height: 
   const size = kind === "strip" ? { width: canvas.width, height: subject.info.height + PADDING * 2 } : canvas;
   const left = Math.round((size.width - subject.info.width) / 2);
   const top = kind === "unit" || kind === "sprite" ? size.height - PADDING - subject.info.height : Math.round((size.height - subject.info.height) / 2);
+  // Strips keep full colour: a palette bands the cable's gradients, and the map stretches and rotates it.
   return sharp({ create: { ...size, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
     .composite([{ input: subject.data, left, top }])
-    .png({ compressionLevel: 9, palette: true, quality: 92, effort: 10 })
+    .png(kind === "strip" ? { compressionLevel: 9, palette: false } : { compressionLevel: 9, palette: true, quality: 92, effort: 10 })
     .toBuffer();
 }
 

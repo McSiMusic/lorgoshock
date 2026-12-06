@@ -33,6 +33,7 @@
       "id": "forest-b",
       "file": "world/forest-b.png",
       "kind": "tile",
+      "edgesLike": "forest-a-1",
       "prompt": "Forest floor: darker green moss with a few small fallen leaves and tiny lighter moss patches."
     },
     {
@@ -45,6 +46,7 @@
       "id": "mountain-b",
       "file": "world/mountain-b.png",
       "kind": "tile",
+      "edgesLike": "mountain-a-1",
       "prompt": "Rocky mountain ground: grey-beige stone slabs with cracks and a few small pebbles, a little dry grass."
     },
     {
