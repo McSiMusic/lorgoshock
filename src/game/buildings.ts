@@ -1,7 +1,7 @@
 import type { Base } from "./model";
 
 type Footprint = { left: number; right: number; sidesY: number; frontX: number; frontY: number };
-type BuildingKind = "garage" | "human1" | "human2" | "human3" | "robot1" | "robot2" | "robot3" | "coffee" | TerrainKind;
+type BuildingKind = "garage" | "human1" | "human2" | "human3" | "human4" | "robot1" | "robot2" | "robot3" | "robot4" | "coffee" | TerrainKind;
 /** Terrain objects stand on their tile like buildings: the ground under the trees or the foot of the mountain fills it. */
 export type TerrainKind = "forest" | "stumps" | "mountain" | "hike" | "quarry";
 
@@ -11,9 +11,12 @@ export const BUILDING_FOOTPRINTS: Record<BuildingKind, Footprint> = {
   human1: { left: 5, right: 414, sidesY: 297, frontX: 209, frontY: 408 },
   human2: { left: 16, right: 358, sidesY: 408, frontX: 187, frontY: 506 },
   human3: { left: 5, right: 183, sidesY: 456, frontX: 94, frontY: 506 },
+  // Level 4: the level-3 tower with the company emblem on its facade, same height and foundation.
+  human4: { left: 6, right: 183, sidesY: 458, frontX: 90, frontY: 505 },
   robot1: { left: 5, right: 459, sidesY: 326, frontX: 232, frontY: 454 },
   robot2: { left: 5, right: 416, sidesY: 386, frontX: 211, frontY: 506 },
   robot3: { left: 5, right: 207, sidesY: 449, frontX: 106, frontY: 506 },
+  robot4: { left: 6, right: 206, sidesY: 446, frontX: 106, frontY: 505 },
   coffee: { left: 5, right: 213, sidesY: 192, frontX: 109, frontY: 250 },
   // Trees grow from the tile centre: the "foundation" centre is the middle of the trunks' roots (measured on the
   // brown trunk pixels), not of the canopy. The front point only sets the scale (a cluster half a tile wide).
@@ -27,8 +30,8 @@ export const BUILDING_FOOTPRINTS: Record<BuildingKind, Footprint> = {
 
 export function buildingKind(base: Base): Exclude<BuildingKind, "coffee" | TerrainKind> {
   if (!base.owner) return "garage";
-  if (base.owner === "robots") return base.rank === 1 ? "robot1" : base.rank === 2 ? "robot2" : "robot3";
-  return base.rank === 1 ? "human1" : base.rank === 2 ? "human2" : "human3";
+  if (base.owner === "robots") return base.rank === 1 ? "robot1" : base.rank === 2 ? "robot2" : base.rank === 3 ? "robot3" : "robot4";
+  return base.rank === 1 ? "human1" : base.rank === 2 ? "human2" : base.rank === 3 ? "human3" : "human4";
 }
 
 /**

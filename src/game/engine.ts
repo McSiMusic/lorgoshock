@@ -1076,8 +1076,8 @@ export function createSession(state: GameState, options: EngineOptions = {}, eve
       case "SECURITY_CHECK": {
         const unit = actorUnit(command.unitId);
         if (!unit || !securityCheck(unit)) {
-          throw new GameCommandError("Проверка безопасности недоступна: нужна Служба безопасности 3, и юнит ещё не действовал.",
-            "Security audit unavailable: you need Security team 3, and the unit must not have acted yet.");
+          throw new GameCommandError("Проверка безопасности недоступна: нужна Служба безопасности 3, и юнит в этот ход ещё не ходил и не действовал.",
+            "Security audit unavailable: you need Security team 3, and the unit must not have moved or acted this turn.");
         }
         break;
       }

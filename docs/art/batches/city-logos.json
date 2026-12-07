@@ -1,0 +1,37 @@
+{
+  "name": "city-logos",
+  "description": "Level-4 companies: the level-3 tower redrawn with the company emblem on its facade (the emblems are generated first, then given to Gemini with the tower).",
+  "style": "Game icon in a cel-shaded animated TV series look: flat colors with exactly one shadow tone, thin dark contour line, very clean simple shapes, no brush texture, no gradients. Bright clean colors with one strong accent color. Cartoon-stylized but not cute: no big eyes, no glossy plastic, no exaggerated smile. Bold readable silhouette at very small size. No text, no letters, no frame, no watermark.",
+  "kindStyle": {
+    "icon": "Single centered subject seen straight from the front, nothing cropped, generous empty margin. Solid flat pure magenta background (#FF00FF) filling the whole image. Do not use magenta or pink-purple tones on the subject except the salmon-pink skin.",
+    "sprite": "Single object standing on one isometric ground diamond, centered, nothing cropped, the base sits at the bottom of the image. Solid flat pure magenta background (#FF00FF) everywhere around the object, no extra ground, no scenery."
+  },
+  "items": [
+    {
+      "id": "logo-lorgo",
+      "file": "world/logo-lorgo.png",
+      "kind": "icon",
+      "prompt": "A round corporate company sign, like a big emblem mounted on an office tower: a thick warm mustard-gold ring with a dark navy disc inside, and on the disc a simple flat portrait of a humanoid alien head with saturated warm salmon-pink skin, soft rounded fleshy head crests instead of hair, small calm eyes, a confident slight smile. Head and shoulders only, centered, very simple shapes, readable at 20 pixels."
+    },
+    {
+      "id": "logo-robot",
+      "file": "world/logo-robot.png",
+      "kind": "icon",
+      "prompt": "A round corporate company sign, like a big emblem mounted on a server tower: a thick steel-grey ring with glowing cyan accents and a dark graphite disc inside, and on the disc a simple flat portrait of an industrial robot head: boxy yellow-orange head, a single wide cyan visor screen for eyes, a small antenna, bolts on the sides. Head only, centered, very simple shapes, readable at 20 pixels."
+    },
+    {
+      "id": "city-human-4",
+      "file": "world/city-human-4.png",
+      "kind": "sprite",
+      "scaleLike": "world/city-human-3.png",
+      "prompt": "Given the level-3 tower (world/city-human-3.png on magenta) and the logo-lorgo emblem: redraw the tower exactly as it is and paint the emblem flat on the left wall of the top glass floor, inside the building outline, in the wall's isometric perspective. Nothing sticks out, no bracket, no glow."
+    },
+    {
+      "id": "city-robot-4",
+      "file": "world/city-robot-4.png",
+      "kind": "sprite",
+      "scaleLike": "world/city-robot-3.png",
+      "prompt": "Given the level-3 server tower (world/city-robot-3.png on magenta) and the logo-robot emblem: redraw the tower exactly as it is and paint the emblem flat on the left wall near the top, inside the building outline, in the wall's isometric perspective. Nothing sticks out, no bracket, no glow."
+    }
+  ]
+}

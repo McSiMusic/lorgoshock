@@ -298,6 +298,15 @@ describe("security team", () => {
     expect(unit(audited, far.id).revealed).toBeUndefined();
     expect(unit(audited, mine.id)).toMatchObject({ moved: true, attacked: true });
   });
+
+  it("audits instead of moving: a unit that has walked this turn cannot audit", () => {
+    const { game, mine } = board("lorgoshki");
+    game.tech.lorgoshki[2] = 3;
+    mine.moved = true;
+    const result = applyCommand(game, { type: "SECURITY_CHECK", unitId: mine.id });
+    expect(result.ok).toBe(false);
+    expect(result.ok ? null : result.error.en).toContain("must not have moved");
+  });
 });
 
 describe("AI", () => {

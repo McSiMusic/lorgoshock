@@ -861,8 +861,9 @@ export function sabotagedCityAt(state: Pick<GameState, "bases">, unit: Unit): Ba
   return state.bases.find((base) => base.x === unit.x && base.y === unit.y && base.owner === unit.faction && (base.usb || base.capacityCut));
 }
 
+/** The audit is the unit's whole turn: only a unit that has neither moved nor acted (walk or audit, not both). */
 export function canSecurityCheck(state: GameState, unit: Unit): boolean {
-  return state.status === "running" && unit.faction === state.activeFaction && !unit.attacked
+  return state.status === "running" && unit.faction === state.activeFaction && !unit.moved && !unit.attacked
     && securityLevel(state, unit.faction) >= 3;
 }
 

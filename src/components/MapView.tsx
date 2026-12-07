@@ -151,11 +151,11 @@ function unitBadges(game: GameState, revealMap: boolean, attacker?: Unit): Map<s
 }
 
 /**
- * Badge size: follows the tile on phones, stops at about a finger-sized badge, and on a desktop (mouse, wide
- * screen) is half that, or on a wide map they dwarf the unit itself.
+ * Badge size: a share of the tile, like the unit itself, so on every map size a badge keeps its size next to the unit
+ * and the buildings (a minimum in world pixels made units and badges outgrow companies on a 24×24 map).
  */
 function actionIconSize(grid: ReturnType<typeof createIsometricGrid>): number {
-  return Math.max(16, Math.min(grid.tileWidth * 0.9, 44)) * badgeScale;
+  return grid.tileWidth * 0.9 * badgeScale;
 }
 
 /** Frames (bottom-centre anchor) of a unit's badges: a row centred right above the unit's head. */
@@ -198,7 +198,7 @@ function drawCables(root: Container, grid: ReturnType<typeof createIsometricGrid
       // The PNG is cropped to the cable body, so its height is the cable's visible thickness. The strip is tiled at one
       // uniform scale instead of squashing the long texture ~10× along the cable: squashing blurred it (mipmaps pick
       // the level by the stronger squash), most visibly on phones.
-      const thickness = Math.max(4, grid.tileHeight * 0.6);
+      const thickness = grid.tileHeight * 0.6;
       const scale = thickness / texture.height;
       // A little overlap so the joints at tile centres do not show gaps.
       const strip = new TilingSprite({ texture, width: length * 1.08, height: thickness });
@@ -250,9 +250,11 @@ const ART_FILES = {
     human1: "world/city-human-1.png",
     human2: "world/city-human-2.png",
     human3: "world/city-human-3.png",
+    human4: "world/city-human-4.png",
     robot1: "world/city-robot-1.png",
     robot2: "world/city-robot-2.png",
     robot3: "world/city-robot-3.png",
+    robot4: "world/city-robot-4.png",
     sweat: "world/sweat.png",
     // Promotion icons over a unit (MID / SEN / v2 / v3).
     promoteMiddle: "world/promote-middle.png",
@@ -289,7 +291,7 @@ type GameArt = { [K in keyof typeof ART_FILES.units | keyof typeof ART_FILES.wor
  */
 const HP_FONT = "lorgoshock-hp";
 /** Height of the health number under a unit, in world units (the attack preview is sized from it). */
-const hpNumberHeight = (size: number) => Math.max(8, Math.min(size * 0.24, 22));
+const hpNumberHeight = (size: number) => size * 0.38;
 let hpFontInstalled = false;
 function hpFont(): string {
   if (!hpFontInstalled) {
@@ -333,7 +335,7 @@ let outlineWidth = 1.2;
  */
 let worldTextResolution = 2;
 /** Wraps a sprite with its outline: returns a container at the sprite's place (put that in the scene instead). */
-function outlined(sprite: Sprite, alpha = 0.9): Container {
+function outlined(sprite: Sprite, alpha = 0.9, width = outlineWidth): Container {
   const holder = new Container();
   holder.position.copyFrom(sprite.position);
   sprite.position.set(0, 0);
@@ -346,7 +348,7 @@ function outlined(sprite: Sprite, alpha = 0.9): Container {
       const copy = new Sprite(silhouette);
       copy.anchor.copyFrom(sprite.anchor);
       copy.scale.set(sprite.scale.x * (sprite.texture.frame.width / silhouette.frame.width), sprite.scale.y * (sprite.texture.frame.height / silhouette.frame.height));
-      copy.position.set(Math.cos(angle) * outlineWidth, Math.sin(angle) * outlineWidth);
+      copy.position.set(Math.cos(angle) * width, Math.sin(angle) * width);
       ring.addChild(copy);
     }
     holder.addChild(ring);
@@ -423,7 +425,7 @@ function drawDriedLake(root: Container, x: number, y: number, width: number, hei
   lake.poly(tile).fill(variant % 2 ? 0xb9a777 : 0xc6b583);
   lake.poly(diamond(x, y, width * 0.86, height * 0.82))
     .fill({ color: 0xd3c18d, alpha: 0.58 })
-    .stroke({ color: 0x8e7950, alpha: 0.55, width: Math.max(0.4, width * 0.018) });
+    .stroke({ color: 0x8e7950, alpha: 0.55, width: width * 0.018 });
   for (let i = 0; i < 4; i++) {
     const offset = (variant + i * 3) % 4;
     const px = x + (offset - 1.5) * width * 0.15;
@@ -432,7 +434,7 @@ function drawDriedLake(root: Container, x: number, y: number, width: number, hei
       .lineTo(px - width * 0.04, py - height * 0.1)
       .lineTo(px + width * 0.02, py + height * 0.04)
       .lineTo(px + width * 0.12, py - height * 0.03)
-      .stroke({ color: 0x927c50, alpha: 0.66, width: Math.max(0.45, width * 0.018) });
+      .stroke({ color: 0x927c50, alpha: 0.66, width: width * 0.018 });
   }
   const puddles = [
     { x: x - width * 0.22, y: y - height * 0.1, rx: width * 0.12, ry: height * 0.095 },
@@ -444,7 +446,7 @@ function drawDriedLake(root: Container, x: number, y: number, width: number, hei
       .fill({ color: 0xe2d09c, alpha: 0.8 });
     lake.ellipse(puddle.x, puddle.y, puddle.rx, puddle.ry)
       .fill({ color: 0x6da8a0, alpha: 0.88 })
-      .stroke({ color: 0xeee0b0, alpha: 0.75, width: Math.max(0.5, width * 0.02) });
+      .stroke({ color: 0xeee0b0, alpha: 0.75, width: width * 0.02 });
   }
   root.addChild(lake);
 }
@@ -481,6 +483,14 @@ function drawTileDetails(
   const { tileWidth: width, tileHeight: height } = grid;
   const { x, y } = tileCenter(grid, tile.x, tile.y);
   const highlighted = Boolean(resourceCity(game, tile));
+  // A resource in reach: a white outline around the object itself (silhouette copies, no filter). The static world is not
+  // redrawn on zoom, so the width follows the tile, not the screen.
+  let outlinedObject = false;
+  const place = (sprite: Sprite) => {
+    if (!highlighted) return root.addChild(sprite);
+    outlinedObject = true;
+    return root.addChild(outlined(sprite, 0.95, width * 0.035));
+  };
   const variant = (tile.x * 17 + tile.y * 31 + index * 7) % 2;
   const developed = tile.poiClaimed && !tile.poi;
   const kind: TerrainKind | null = tile.terrain === "forest"
@@ -499,12 +509,15 @@ function drawTileDetails(
     sprite.scale.set(layout.scale);
     if (tile.terrain === "forest") groundShadow(root, x, y, width * (kind === "forest" ? 0.6 : 0.5), height * (kind === "forest" ? 0.5 : 0.42));
     if (tile.terrain === "forest" && variant) sprite.scale.x *= -1;
-    root.addChild(sprite);
+    place(sprite);
   }
   if (tile.geese && !tile.poiClaimed) {
     groundShadow(root, x, y + height * 0.05, width * 0.4, height * 0.3);
-    const geese = addWorldSprite(root, art.geese, x, y, width * 0.85, height * 1.55);
-    geese.anchor.y = 185 / 256;
+    const geese = new Sprite(art.geese);
+    geese.anchor.set(0.5, 185 / 256);
+    geese.position.set(x, y);
+    fitSprite(geese, width * 0.85, height * 1.55);
+    place(geese);
   }
   if (tile.terrain === "water" && tile.poiClaimed && !tile.bridge && (tile.harvestedBy ?? game.playerFaction) === "lorgoshki") {
     addWorldSprite(root, art.workationFloats, x, y + height * 0.6, width * 1.8, height * 1.7);
@@ -527,16 +540,20 @@ function drawTileDetails(
       sprite.anchor.set(layout.anchorX, layout.anchorY);
       sprite.position.set(x, y);
       sprite.scale.set(layout.scale);
-      root.addChild(sprite);
+      place(sprite);
     } else {
       groundShadow(root, x, y + height * 0.15, width * 0.45, height * 0.35);
-      addWorldSprite(root, art.treasury, x, y + height * 0.42, width * 0.8, height * 1.2);
+      const treasury = new Sprite(art.treasury);
+      treasury.anchor.set(0.5, 1);
+      treasury.position.set(x, y + height * 0.42);
+      fitSprite(treasury, width * 0.8, height * 1.2);
+      place(treasury);
     }
   }
-  // A resource in reach: a white tile outline (an outline filter per tree or goose is a render pass each frame).
-  if (highlighted) {
+  // Water has no object to trace: the tile itself is outlined.
+  if (highlighted && !outlinedObject) {
     const tileOutline = new Graphics();
-    tileOutline.poly(diamond(x, y, width * 0.95, height * 0.95)).stroke({ color: 0xffffff, width: 1.5, alpha: 0.9 });
+    tileOutline.poly(diamond(x, y, width * 0.95, height * 0.95)).stroke({ color: 0xffffff, width: width * 0.025, alpha: 0.9 });
     root.addChild(tileOutline);
   }
 }
@@ -587,7 +604,7 @@ function drawBase(root: Container, grid: ReturnType<typeof createIsometricGrid>,
   city.anchor.set(layout.anchorX, layout.anchorY);
   city.position.set(x, y);
   city.scale.set(layout.scale);
-  root.addChild(base.rank >= 4 && base.owner ? outlined(city) : city);
+  root.addChild(city);
 }
 
 function getUnitTexture(art: GameArt, unit: Unit): Texture {
@@ -607,12 +624,12 @@ function unitPlacement(
   const center = tileCenter(grid, position.x, position.y);
   const stack = game.units.filter((candidate) => candidate.x === unit.x && candidate.y === unit.y);
   const angle = stack.findIndex((candidate) => candidate.id === unit.id) / stack.length * Math.PI * 2;
-  const radius = Math.min(Math.max(grid.tileWidth * 0.5, 6), grid.tileHeight * 1.7);
+  const radius = Math.min(grid.tileWidth * 0.5, grid.tileHeight * 1.7);
   return {
     x: center.x + (stack.length > 1 ? Math.cos(angle) * radius : 0),
     y: center.y + (stack.length > 1 ? Math.sin(angle) * radius * 0.65 : 0),
-    size: Math.max(grid.tileWidth, 14),
-    tileHeight: Math.max(grid.tileHeight, 7.5),
+    size: grid.tileWidth,
+    tileHeight: grid.tileHeight,
   };
 }
 
@@ -671,14 +688,14 @@ function drawUnit(
     const target = new Graphics();
     target.ellipse(x, y, size * 0.48, unitTileHeight * 0.25)
       .fill({ color: 0xff2020, alpha: 0.45 })
-      .stroke({ color: 0xff3434, width: Math.max(2, size * 0.1) });
+      .stroke({ color: 0xff3434, width: size * 0.1 });
     root.addChild(target);
   }
   const characterDetails = new Graphics();
   characterDetails.ellipse(x, y, size * 0.33, unitTileHeight * 0.15)
     .fill({ color: 0x13263a, alpha: 0.45 })
     // Side ring in the territory border colours (own yellow, rival red): tells sides apart on a small tile.
-    .stroke({ color: unit.faction === game.playerFaction ? 0xffe26e : 0xff5555, alpha: 0.9, width: Math.max(1.5, size * 0.05) });
+    .stroke({ color: unit.faction === game.playerFaction ? 0xffe26e : 0xff5555, alpha: 0.9, width: size * 0.0375 });
 
   const isHuman = unit.faction === game.playerFaction;
   root.addChild(characterDetails);
@@ -700,13 +717,13 @@ function drawUnit(
   if (showShield && hasCover(game, unit)) {
     // Cover: a small narrow shield in the cel style (one fill, one shade, dark contour), top-right of the unit.
     const shield = new Graphics();
-    const s = Math.max(2.2, Math.min(size * 0.085, 9));
+    const s = size * 0.11;
     const sx = x + size * 0.27, sy = y - unitTileHeight * UNIT_HEIGHT * 0.85;
     const w = 0.78;
     const outlinePoints = [sx - s * w, sy - s, sx + s * w, sy - s, sx + s * w, sy + s * 0.15, sx, sy + s, sx - s * w, sy + s * 0.15];
     shield.poly(outlinePoints).fill(0x4a9fe0);
     shield.poly([sx, sy - s, sx + s * w, sy - s, sx + s * w, sy + s * 0.15, sx, sy + s]).fill({ color: 0x2c6fb0 });
-    shield.poly(outlinePoints).stroke({ color: 0x0d1520, width: Math.max(1, s * 0.32), join: "round" });
+    shield.poly(outlinePoints).stroke({ color: 0x0d1520, width: s * 0.32, join: "round" });
     root.addChild(shield);
   }
 }
@@ -876,7 +893,7 @@ function drawCombat(
       const location = tileCenter(grid, position.x, position.y);
       const geese = addWorldSprite(root, art.geese, location.x - grid.tileWidth * 0.6, location.y + grid.tileHeight * 0.25, grid.tileWidth * 0.6, grid.tileHeight);
       geese.alpha = Math.min(1, progress * 3);
-      const face = new Text({ text: "☹", style: { fontFamily: "Arial", fontSize: Math.max(12, grid.tileWidth * 0.4), fill: 0xffd75a, stroke: { color: 0x56391e, width: 2 } } });
+      const face = new Text({ text: "☹", style: { fontFamily: "Arial", fontSize: grid.tileWidth * 0.4, fill: 0xffd75a, stroke: { color: 0x56391e, width: 2 } } });
       face.anchor.set(0.5, 1);
       face.position.set(location.x, location.y - grid.tileHeight * 2.7);
       root.addChild(face);
@@ -903,7 +920,7 @@ function drawCombat(
   if (event.item !== "framework") drawUnit(root, grid, attacker, game, art, false, attackerPosition, true);
   const from = unitPlacement(grid, game, attacker, attackerPosition);
   const to = unitPlacement(grid, game, defender);
-  const iconSize = Math.max(5, grid.tileWidth * 0.3);
+  const iconSize = grid.tileWidth * 0.3;
   if ((attacker.faction === "robots" || !melee) && event.item !== "framework" && progress < 0.68) {
     const travel = Math.min(1, progress / 0.6);
     const x = from.x + (to.x - from.x) * travel;
@@ -1014,7 +1031,7 @@ function drawLatest(
   clearLayer(root);
   floatingIcons.length = 0;
   outlineWidth = 1.6 / zoom;
-  worldTextResolution = Math.min(8, Math.max(1, zoom * app.renderer.resolution));
+  worldTextResolution = Math.min(32, Math.max(1, zoom * app.renderer.resolution));
   world.pivot.set(app.screen.width / 2, app.screen.height / 2);
   world.position.set(app.screen.width / 2 + pan.x, app.screen.height / 2 + pan.y);
   world.scale.set(zoom);
@@ -1036,7 +1053,7 @@ function drawLatest(
       const start = vertices[tile.edge];
       const end = vertices[(tile.edge + 1) % 4];
       outline.moveTo(start.x, start.y).lineTo(end.x, end.y)
-        .stroke({ color: city.owner === game.playerFaction ? 0xffe26e : 0xff5555, alpha: 0.95, width: Math.max(1.5, grid.tileWidth * 0.08) });
+        .stroke({ color: city.owner === game.playerFaction ? 0xffe26e : 0xff5555, alpha: 0.95, width: grid.tileWidth * 0.08 });
     }
     root.addChild(outline);
   }
@@ -1154,7 +1171,7 @@ function drawLatest(
     if (!base.usb && !base.capacityCut) continue;
     if (!revealMap && base.owner !== game.playerFaction && !game.tiles[base.y * game.size + base.x]?.explored) continue;
     const { x, y } = tileCenter(grid, base.x, base.y);
-    const iconSize = Math.max(12, grid.tileWidth * 0.5);
+    const iconSize = grid.tileWidth * 0.5;
     const effects = [base.usb && art.itemUsb, base.capacityCut && art.itemCapacityCut].filter((texture): texture is Texture => Boolean(texture));
     effects.forEach((texture, index) => {
       const iconX = x + grid.tileWidth * 0.55 + index * iconSize * 0.9, iconY = y - grid.tileHeight * 0.4;
@@ -1171,14 +1188,15 @@ function drawLatest(
     const { x, y } = tileCenter(grid, base.x, base.y);
     const count = cityCapacity(base);
     const occupied = cityOccupancy(game, base);
-    const cell = Math.max(6, Math.min(20, grid.tileWidth * 0.8) / zoom);
-    const gap = Math.max(2, Math.min(6, grid.tileWidth * 0.16) / zoom);
+    // A share of the tile, like the building under it (a screen-size minimum made it outgrow the company on 24×24).
+    const cell = grid.tileWidth * 0.3;
+    const gap = grid.tileWidth * 0.1;
     const top = y - art[kind].height * layout.scale * layout.anchorY - cell * 1.3;
     const bar = new Graphics();
     const progress = base.rank >= 4 ? count : base.progress;
     for (let i = 0; i < count; i++) {
       const cellX = x - (count * cell + (count - 1) * gap) / 2 + i * (cell + gap);
-      bar.roundRect(cellX, top, cell, cell * 0.62, 1)
+      bar.roundRect(cellX, top, cell, cell * 0.62, cell * 0.16)
         .fill(0x243b4c).stroke({ color: 0xffffff, width: 0.65 / zoom });
       bar.circle(cellX + cell / 2, top + cell * 0.31, cell * 0.14)
         .fill(i < occupied ? 0xffdc5d : 0x132331)
@@ -1298,7 +1316,7 @@ function drawHeal(root: Container, grid: ReturnType<typeof createIsometricGrid>,
   const { x, y, size, tileHeight } = unitPlacement(grid, game, unit);
   const top = y - tileHeight * UNIT_HEIGHT;
   const fade = t < 0.75 ? 1 : 1 - (t - 0.75) / 0.25;
-  const icon = Math.max(8, size * 0.22);
+  const icon = size * 0.36;
   if (unit.faction === "lorgoshki") {
     for (let i = 0; i < 3; i++) {
       const local = Math.max(0, Math.min(1, (t - i * 0.14) / 0.7));
@@ -1320,7 +1338,7 @@ function drawHeal(root: Container, grid: ReturnType<typeof createIsometricGrid>,
     root.addChild(tool);
   }
   const fontSize = Math.max(12 / zoom, Math.min(size * 0.32, 18 / zoom));
-  const label = new Text({ text: `+${heal.amount}`, resolution: worldTextResolution, style: { fontFamily: "monospace", fontWeight: "700", fontSize, fill: 0x7dff9a, stroke: { color: 0x0d1520, width: Math.max(2, fontSize * 0.28) } } });
+  const label = new Text({ text: `+${heal.amount}`, resolution: worldTextResolution, style: { fontFamily: "monospace", fontWeight: "700", fontSize, fill: 0x7dff9a, stroke: { color: 0x0d1520, width: fontSize * 0.28 } } });
   label.anchor.set(0.5, 1);
   label.position.set(x + size * 0.35, top - t * tileHeight * 0.7);
   label.alpha = fade;
@@ -1509,7 +1527,7 @@ function drawCourier(root: Container, grid: ReturnType<typeof createIsometricGri
   fitSprite(courier, grid.tileWidth * 0.9, grid.tileHeight * 2.2);
   courier.alpha = progress < 0.2 ? progress / 0.2 : progress > 0.8 ? (1 - progress) / 0.2 : 1;
   root.addChild(courier);
-  const size = Math.max(10, grid.tileWidth * 0.45);
+  const size = grid.tileWidth * 0.45;
   if (event.failed) {
     if (progress > 0.25) {
       const cross = new Text({ text: "✕", style: { fontFamily: "Arial", fontWeight: "700", fontSize: size, fill: 0xff4d4d, stroke: { color: 0x2a0d0d, width: 3 } } });

@@ -41,7 +41,7 @@ export const TECHNOLOGIES: Record<Language, Record<Faction, [TechnologyBranch, T
       { name: "Служба безопасности", levels: [
         { name: "Подозрительная активность", detail: "Над юнитом появляется «!», если в радиусе 3 клеток есть вирус. Безопасник уже проверяет ваши флешки." },
         { name: "Пеленгатор", detail: "Вместо «!» у юнита видно точное расстояние до ближайшего вируса (в клетках). Осталось сравнить показания и найти его." },
-        { name: "Проверка безопасности", detail: "Юнит тратит действие и раскрывает вирусы в радиусе 3: они видны, пока не сдвинутся. Пароль «123456» больше не пройдёт." },
+        { name: "Проверка безопасности", detail: "Вместо хода: юнит, который ещё не ходил, раскрывает вирусы в радиусе 3: они видны, пока не сдвинутся. Пароль «123456» больше не пройдёт." },
       ] },
     ],
     robots: [
@@ -77,7 +77,7 @@ export const TECHNOLOGIES: Record<Language, Record<Faction, [TechnologyBranch, T
       { name: "Security team", levels: [
         { name: "Suspicious activity", detail: "A \"!\" appears above a unit when a virus is within 3 tiles. Security is already checking your USB sticks." },
         { name: "Direction finder", detail: "Instead of \"!\", each unit shows the exact distance to the nearest virus (in tiles). Now compare the readings and find it." },
-        { name: "Security audit", detail: "A unit spends its action to reveal viruses within 3 tiles: they stay visible until they move. \"123456\" won't pass anymore." },
+        { name: "Security audit", detail: "Instead of moving: a unit that has not moved yet reveals viruses within 3 tiles: they stay visible until they move. \"123456\" won't pass anymore." },
       ] },
     ],
     robots: [

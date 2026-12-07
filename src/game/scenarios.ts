@@ -158,6 +158,7 @@ export const SCENARIOS: Scenario[] = [
         { at: { x: 1, y: 6 }, owner: "lorgoshki", rank: 1 }, { at: { x: 6, y: 1 }, owner: "robots", rank: 1 },
         { at: { x: 3, y: 6 }, owner: "lorgoshki", rank: 2 }, { at: { x: 5, y: 6 }, owner: "lorgoshki", rank: 3 },
         { at: { x: 6, y: 3 }, owner: "robots", rank: 2 }, { at: { x: 6, y: 5 }, owner: "robots", rank: 3 },
+        { at: { x: 7, y: 7 }, owner: "lorgoshki", rank: 4 }, { at: { x: 4, y: 1 }, owner: "robots", rank: 4 },
         { at: { x: 3, y: 3 }, owner: null },
       ], [{ id: "p1", faction: "lorgoshki", kind: "junior", at: { x: 1, y: 4 }, home: 0 }], {}, true);
       state.tiles[1 * SIZE + 3] = { ...state.tiles[1 * SIZE + 3], poi: "coffee" };
